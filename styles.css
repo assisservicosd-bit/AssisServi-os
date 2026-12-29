@@ -283,3 +283,4 @@ html, body {
   cursor: pointer;
 }
 .dialog-back-to-top[hidden], .admin-back-to-top { display: none !important; }
+.hero{background-image:none!important}

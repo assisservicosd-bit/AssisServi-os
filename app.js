@@ -1,5 +1,5 @@
 // CONFIGURACAO DE CADA COPIA: cole a URL /exec do novo Apps Script.
-const CATALOG_PROJECT_URL = 'https://script.google.com/macros/s/AKfycbxvu2-xi966t4Q1uAk6yWO2SggaK7PrZhxlGl9W-qAuu9O90m5WzXl0IUhqKrZcehw/exec';
+const CATALOG_PROJECT_URL = 'https://script.google.com/macros/s/AKfycbyyCilkxDCO67l-_T4ETFLlmfDAe1F0KqNSJ0txI2v7Q7TZa69AHS0jSHy0epRQM2M-Lw/exec';
 const catalogStorageRoot = 'catalog:v1:' + encodeURIComponent(CATALOG_PROJECT_URL) + ':';
 const catalogRawStorage = window.localStorage;
 const catalogActiveUrl = catalogRawStorage.getItem(catalogStorageRoot + 'assisMaintenanceApiUrl') || CATALOG_PROJECT_URL;
@@ -1615,7 +1615,6 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
   visualDefaults.heroTextBorderWidth=1;
   visualDefaults.heroTextX=0;
   visualDefaults.heroTextY=100;
-  const defaultHeroImage='https://images.unsplash.com/photo-1513104890138-7c749659a591?auto=format&fit=crop&w=1200&q=85';
   let visualSettings={...visualDefaults,...read('assisVisualSettings',{})};
   let visualSyncTimer;
   function persistVisualSettings(syncNow = false) {
@@ -1626,8 +1625,8 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     const sync = () => { void syncToSheet({ action: 'saveBusiness', business }); };
     if (syncNow) sync(); else visualSyncTimer = setTimeout(sync, 450);
   }
-  if(!business.resetAt&&!Object.prototype.hasOwnProperty.call(read('assisVisualSettings',{}),'backgroundImage')){
-    visualSettings.backgroundImage=business.heroImage||defaultHeroImage;
+  if(!Object.prototype.hasOwnProperty.call(read('assisVisualSettings',{}),'backgroundImage')){
+    visualSettings.backgroundImage=business.resetAt?'':(business.heroImage||'');
   }
   document.body.dataset.theme='light';
   catalogProjectStorage.removeItem('assisTheme');
