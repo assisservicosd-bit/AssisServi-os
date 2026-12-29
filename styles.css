@@ -9,7 +9,7 @@
 /* Identidade visual da papelaria e gráfica Assis Serviços Digitais. */
 :root{--ink:#29251f;--muted:#777064;--cream:#fbf7ef;--paper:#fffdf8;--green:#244637;--lime:#e4d58d;--orange:#b95732;--line:#e9dfd1}
 body{background:#e9e3d9}
-.menu-shell{background:var(--cream);opacity:0;animation:mostrarCatalogo .35s ease 1.5s forwards}
+.menu-shell{background:var(--cream);opacity:0;animation:mostrarCatalogo .35s ease 1s forwards}
 @keyframes mostrarCatalogo{to{opacity:1}}
 .menu-shell.pronto{visibility:visible}
 .hero{height:clamp(260px,38vw,430px);background-size:cover;background-position:center 53%;background-repeat:no-repeat;padding-bottom:33px}
