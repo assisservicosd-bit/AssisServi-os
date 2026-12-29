@@ -1,5 +1,5 @@
 // CONFIGURACAO DE CADA COPIA: cole a URL /exec do novo Apps Script.
-const CATALOG_PROJECT_URL = 'https://script.google.com/macros/s/AKfycbyyCilkxDCO67l-_T4ETFLlmfDAe1F0KqNSJ0txI2v7Q7TZa69AHS0jSHy0epRQM2M-Lw/exec';
+const CATALOG_PROJECT_URL = 'https://script.google.com/macros/s/AKfycbxvu2-xi966t4Q1uAk6yWO2SggaK7PrZhxlGl9W-qAuu9O90m5WzXl0IUhqKrZcehw/exec';
 const catalogStorageRoot = 'catalog:v1:' + encodeURIComponent(CATALOG_PROJECT_URL) + ':';
 const catalogRawStorage = window.localStorage;
 const catalogActiveUrl = catalogRawStorage.getItem(catalogStorageRoot + 'assisMaintenanceApiUrl') || CATALOG_PROJECT_URL;
