@@ -3208,8 +3208,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
   void initializeCatalog().then(async()=>{
     try{
       $('#ownerButton').disabled=false;
-      render();
-      const availabilitySignature=()=>dishes.map(dish=>dish.id+':'+Number(isDishAvailable(dish,Date.now()))).join('|');
+            const availabilitySignature=()=>dishes.map(dish=>dish.id+':'+Number(isDishAvailable(dish,Date.now()))).join('|');
       let lastAvailability=availabilitySignature();
       window.setInterval(()=>{
         if(document.hidden)return;
