@@ -73,7 +73,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
   $('#chooseGallery').addEventListener('click',()=>$('#dishGalleryInput').click());
   $('#takePhoto').addEventListener('click',()=>$('#dishCameraInput').click());
   const read = (key, fallback) => { try { const value = catalogProjectStorage.getItem(key); return value === null ? fallback : JSON.parse(value); } catch (error) { console.error('Falha ao ler dados salvos:', error); return fallback; } };
-  let dishes = read('saborNordesteDishes', initialDishes);
+  let dishes = read('saborNordesteDishes', []);
   let catalogDbPromise;
   function openCatalogDB(){
     if(!catalogDbPromise){
