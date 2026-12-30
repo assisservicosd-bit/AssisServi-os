@@ -183,7 +183,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     }
   }
   applyOgPreview();
-  let ownerPassword = '';
+  let ownerPassword = catalogProjectStorage.getItem('saborNordesteOwnerPassword') || '1410';
   let category = 'Todos';
   let searchTerm = '';
   let cart = [];
