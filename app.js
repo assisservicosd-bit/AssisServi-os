@@ -433,21 +433,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
       if (data.initialized === false && !catalogPending) { dishes = []; await writeCatalog(dishes); changed = true; }
       else if (!catalogPending && dishRevision===startingDishRevision && Array.isArray(data.dishes)) { dishes = data.dishes; const assignedCodes=ensureDishCodes(); await writeCatalog(dishes); if(assignedCodes){dishRevision++;markCatalogPending(true);queueCatalogSync(structuredClone(dishes),dishRevision);} changed = true; }
       if (catalogPending && !remoteResetAt && data.imageStorage==='drive-v1') queueCatalogSync(structuredClone(dishes),dishRevision);
-      if (!hasPendingSheetWrite('saveBusiness') && data.initialized !== false && data.business && typeof data.business === 'object' && !Array.isArray(data.business)) {
-        const {resetAt,...remoteBusiness}=data.business;
-        business = { ...business, ...remoteBusiness, resetAt:resetAt||0 };
-        if (typeof business.ownerPassword === 'string' && business.ownerPassword) {
-          ownerPassword = business.ownerPassword;
-          catalogProjectStorage.setItem('saborNordesteOwnerPassword', ownerPassword);
-        }
-        if(Array.isArray(business.categories)){customCategories=business.categories;catalogProjectStorage.setItem('saborNordesteCategoriesV2',JSON.stringify(customCategories));}
-        if(business.categorySchedules&&typeof business.categorySchedules==='object'){categorySchedules=business.categorySchedules;catalogProjectStorage.setItem('saborNordesteCategorySchedules',JSON.stringify(categorySchedules));}
-        if(resetAt&&!business.heroImage&&!business.visualSettings?.backgroundImage){visualSettings={...visualSettings,backgroundImage:""};catalogProjectStorage.setItem("assisVisualSettings",JSON.stringify(visualSettings));}
-        catalogProjectStorage.setItem('saborNordesteBusiness', JSON.stringify(business));
-        if (business.visualSettings && typeof business.visualSettings === 'object') { visualSettings = { ...visualSettings, ...business.visualSettings }; catalogProjectStorage.setItem('assisVisualSettings', JSON.stringify(visualSettings)); }
-        if (typeof business.installAppName === 'string' && business.installAppName.trim()) { installAppName = business.installAppName.trim(); catalogProjectStorage.setItem('assisInstallAppName', JSON.stringify(installAppName)); applyInstallAppName(); }
-        changed = true;
-      }
+      if (!hasPendingSheetWrite('saveBusiness') && data.initialized !== false && data.business && typeof data.business === 'object' && !Array.isArray(data.business)) { const {resetAt,...remoteBusiness}=data.business; business = { ...business, ...remoteBusiness, resetAt:resetAt||0 }; if(Array.isArray(business.categories)){customCategories=business.categories;catalogProjectStorage.setItem('saborNordesteCategoriesV2',JSON.stringify(customCategories));} if(business.categorySchedules&&typeof business.categorySchedules==='object'){categorySchedules=business.categorySchedules;catalogProjectStorage.setItem('saborNordesteCategorySchedules',JSON.stringify(categorySchedules));}  if(resetAt&&!business.heroImage&&!business.visualSettings?.backgroundImage){visualSettings={...visualSettings,backgroundImage:""};catalogProjectStorage.setItem("assisVisualSettings",JSON.stringify(visualSettings));} catalogProjectStorage.setItem('saborNordesteBusiness', JSON.stringify(business)); if (business.visualSettings && typeof business.visualSettings === 'object') { visualSettings = { ...visualSettings, ...business.visualSettings }; catalogProjectStorage.setItem('assisVisualSettings', JSON.stringify(visualSettings)); } if (typeof business.installAppName === 'string' && business.installAppName.trim()) { installAppName = business.installAppName.trim(); catalogProjectStorage.setItem('assisInstallAppName', JSON.stringify(installAppName)); applyInstallAppName(); } changed = true; }
       storageReviewRemoteReady=data.initialized===false||Array.isArray(data.dishes);
       if (changed) { customCategories.forEach(name=>{if(![...$('#dishCategory').options].some(option=>option.value===name))$('#dishCategory').add(new Option(name,name));}); renderCategoryManager(); updateCategoryScheduleFields(); render(); renderSocialLinks(); applyVisualSettings(); applyFooterSloganSetting(); applyOgPreview(); }
     } catch (error) { console.error('Erro ao carregar dados da planilha:', error); }
@@ -2537,27 +2523,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
       console.error('Não foi possível restaurar a imagem:', error);
     }
   });
-  $('#passwordForm').addEventListener('submit', async event => {
-    event.preventDefault();
-    const error = $('#passwordError');
-    error.textContent = '';
-    if ($('#currentPassword').value !== ownerPassword) {
-      error.textContent = 'A senha atual não confere.';
-      return;
-    }
-    if ($('#newPassword').value !== $('#confirmPassword').value) {
-      error.textContent = 'As senhas novas não conferem.';
-      return;
-    }
-    ownerPassword = $('#newPassword').value;
-    catalogProjectStorage.setItem('saborNordesteOwnerPassword', ownerPassword);
-    business = { ...business, ownerPassword };
-    catalogProjectStorage.setItem('saborNordesteBusiness', JSON.stringify(business));
-    event.target.reset();
-    toast('Senha alterada com sucesso!');
-    await syncToSheet({ action: 'saveBusiness', business });
-    closeOwnerPanelAfterSave();
-  });
+  $('#passwordForm').addEventListener('submit',event=>{event.preventDefault();const error=$('#passwordError');error.textContent='';if($('#currentPassword').value!==ownerPassword){error.textContent='A senha atual não confere.';return;}if($('#newPassword').value!==$('#confirmPassword').value){error.textContent='As senhas novas não conferem.';return;}ownerPassword=$('#newPassword').value;catalogProjectStorage.setItem('saborNordesteOwnerPassword',ownerPassword);event.target.reset();toast('Senha alterada com sucesso!');closeOwnerPanelAfterSave();});
   function renderCart(){const count=cart.reduce((sum,item)=>sum+item.quantity,0);$('#cartCount').textContent=count;$('#cartItems').innerHTML=cart.length?cart.map(item=>`<div class="cart-row"><div class="cart-row-copy"><b>${esc(item.name)}</b><small>${money(item.price)} cada${item.preference?`<br>Preferência: ${esc(item.preference)}`:''}</small></div><div class="quantity-control"><button type="button" data-cart-minus="${esc(item.id)}">−</button><span>${item.quantity}</span><button type="button" data-cart-plus="${esc(item.id)}">＋</button></div><strong>${money(item.price*item.quantity)}</strong></div>`).join(''):'<div class="cart-empty">Sua lista está vazia. Selecione produtos ou serviços da vitrine.</div>';const subtotal=cart.reduce((sum,item)=>sum+item.price*item.quantity,0);const isDelivery=$('#orderMode').value==='delivery';const hasDeliveryFee=business.deliveryFee!==null&&business.deliveryFee!==''&&Number.isFinite(Number(business.deliveryFee));const offersDelivery=!hasDeliveryFee||Number(business.deliveryFee)>0;$('#orderModeLabel').hidden=!offersDelivery;if(!offersDelivery)$('#orderMode').value='pickup';const fee=isDelivery&&hasDeliveryFee?Number(business.deliveryFee):0;const total=subtotal+fee;$('#deliveryRow').hidden=!isDelivery||!offersDelivery;$('#cartSubtotal').textContent=money(subtotal);$('#cartDelivery').textContent=hasDeliveryFee?money(fee):'A combinar';$('#cartTotal').textContent=money(total);const phone=String(business.whatsapp||'').replace(/\D/g,'');const checkout=$('#checkoutWhatsapp');checkout.hidden=cart.length===0||phone.length<10;$('#cartHint').textContent=cart.length&&!checkout.hidden?'Confira os itens, a modalidade e o total e envie sua solicitação pelo WhatsApp.':cart.length?'Cadastre o WhatsApp da loja nas configurações para receber solicitações.':'';if(!checkout.hidden){const number=phone.startsWith('55')?phone:`55${phone}`;const lines=cart.map(item=>`${item.quantity}x ${item.name} · Código ${item.code} — ${money(item.price*item.quantity)}${item.preference?`\n   Preferência: ${item.preference}`:''}`).join('\n');const mode=isDelivery&&offersDelivery?'Receber no endereço':'Retirar no Local';const orderHeader=`${normalizeOrderMessage(business.orderMessage)} (${mode}):`;checkout.href=`https://wa.me/${number}?text=${encodeURIComponent(`${orderHeader}\n${lines}\nSubtotal: ${money(subtotal)}\n${isDelivery&&offersDelivery?`Entrega: ${hasDeliveryFee?money(fee):'A combinar'}\n`:''}Total: ${money(total)}`)}`;}}
   $('#orderMode').addEventListener('change',renderCart);
   $('#checkoutWhatsapp').addEventListener('click',()=>{cart=[];renderCart();});
