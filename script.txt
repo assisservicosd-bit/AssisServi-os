@@ -10,6 +10,15 @@ const CHUNK_SIZE = 45000;
 const DRIVE_FOLDER_PROPERTY = 'CATALOG_DRIVE_FOLDER_ID';
 const AUDIO_FOLDER_PROPERTY = 'CATALOG_AUDIO_FOLDER_ID';
 const WHATSAPP_COVER_PROPERTY = 'WHATSAPP_COVER_FILE_ID';
+const MASTER_PASSWORD_PROPERTY = 'MASTER_PASSWORD';
+
+// Configure uma vez no editor do Apps Script para guardar a senha fora do site.
+function configureMasterPassword() {
+  const password = Browser.inputBox('Senha mestre', 'Digite a senha mestre que será validada pelo Apps Script.', Browser.Buttons.OK_CANCEL);
+  if (password === 'cancel' || !String(password || '').trim()) throw new Error('A senha mestre não foi configurada.');
+  PropertiesService.getScriptProperties().setProperty(MASTER_PASSWORD_PROPERTY, String(password));
+  return 'Senha mestre salva nas propriedades privadas do script.';
+}
 
 function githubCoverConfigured() {
   const props = PropertiesService.getScriptProperties();
@@ -734,6 +743,12 @@ function currentCatalogResetAt(ss) {
 
 function doGet(e) {
   const hoursAction = e && e.parameter && e.parameter.action;
+  if (hoursAction === 'masterPasswordStatus') {
+    const requestId = String(e.parameter.requestId || '');
+    if (!/^master_[A-Za-z0-9_]{8,100}$/.test(requestId)) return jsonOutput({ valid: false });
+    const result = CacheService.getScriptCache().get('master:' + requestId);
+    return jsonOutput(result ? JSON.parse(result) : { pending: true });
+  }
   if (hoursAction === 'businessHours') {
     try {
       const sheet = catalogSpreadsheet().getSheetByName('Configuracoes');
@@ -858,7 +873,6 @@ function doPost(e) {
   let catalogRevision = '';
   try {
     lock.waitLock(30000);
-    const ss = catalogSpreadsheet();
     // Lê tanto envio direto (postData) quanto formulário (parameter)
     const raw = (e && e.postData && e.postData.contents) 
                   ? e.postData.contents 
@@ -870,6 +884,16 @@ function doPost(e) {
     }
 
     const payload = JSON.parse(raw);
+    if (payload.action === 'verifyMasterPassword') {
+      const expected = PropertiesService.getScriptProperties().getProperty(MASTER_PASSWORD_PROPERTY);
+      const supplied = String(payload.password || '');
+      const requestId = String(payload.requestId || '');
+      if (!/^master_[A-Za-z0-9_]{8,100}$/.test(requestId)) throw new Error('Identificador de validação inválido.');
+      CacheService.getScriptCache().put('master:' + requestId, JSON.stringify({ valid: Boolean(expected && supplied && supplied === expected) }), 30);
+      return ContentService.createTextOutput(JSON.stringify({ status: 'ok' }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+    const ss = catalogSpreadsheet();
     if (/^[A-Za-z0-9_-]{1,100}$/.test(payload.revision || '')) catalogRevision = payload.revision;
     if (payload.action === 'correctDishText' && catalogRevision) {
       const corrected = correctDishTextWithGemini(payload);

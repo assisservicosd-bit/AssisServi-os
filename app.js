@@ -1379,7 +1379,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
   $('#foodGrid').addEventListener('keydown',event=>{if((event.key==='Enter'||event.key===' ')&&event.target.matches('[data-food]')){event.preventDefault();activateDish(event.target.dataset.food);}});
   $('#dishCategory').addEventListener('change',updateAffiliateField);
   function updateMaintenanceLoginControls(){const activeUrl=catalogProjectStorage.getItem(MAINTENANCE_API_KEY)||'';$('#maintenanceScriptUrl').value=activeUrl;$('#maintenanceSystemStatus').textContent=activeUrl?'Modo de manutenção ativo: as alterações são enviadas para o sistema conectado.':'Conectado ao seu sistema principal.';$('#returnOwnSystem').hidden=!activeUrl;}
-  $('#openMaintenanceAccess').addEventListener('click',()=>{if($('#ownerPassword').value!=='*5515'){$('#loginError').textContent='Digite a senha mestre no teclado para abrir a manutenção.';return;}$('#ownerPassword').value='';$('#loginError').textContent='';$('#loginDialog').close();updateMaintenanceLoginControls();$('#maintenanceDialog').showModal();});
+  $('#openMaintenanceAccess').addEventListener('click',async()=>{const input=$('#ownerPassword');if(!await verifyMasterPassword(input.value)){$('#loginError').textContent='Senha mestre incorreta ou indisponível. Tente novamente.';input.value='';return;}input.value='';$('#loginError').textContent='';$('#loginDialog').close();updateMaintenanceLoginControls();$('#maintenanceDialog').showModal();});
   $('#maintenanceDialog [data-maintenance-close]').addEventListener('click',()=>$('#maintenanceDialog').close());
   $('#backFromMaintenance').addEventListener('click',()=>{$('#maintenanceDialog').close();$('#loginDialog').showModal();});
   $('#ownerButton').addEventListener('click',()=>{$('#loginError').textContent='';$('#ownerPassword').value='';$('#loginDialog').showModal();setTimeout(()=>$('#ownerPassword').focus(),50);});
@@ -1431,7 +1431,8 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
   ['#currentPassword','#newPassword','#confirmPassword'].forEach(selector=>$(selector).addEventListener('focus',event=>{passwordKeypadTarget=event.currentTarget;}));
   $('#passwordNumericKeypad').addEventListener('click',event=>{const key=event.target.closest('[data-password-key]')?.dataset.passwordKey;if(!key)return;const input=passwordKeypadTarget;if(key==='clear')input.value='';else if(key==='delete')input.value=input.value.slice(0,-1);else input.value+=key;input.dispatchEvent(new Event('input',{bubbles:true}));$('#passwordError').textContent='';});
   let pendingConfigAccess=false;
-  $('#loginForm').addEventListener('submit',event=>{event.preventDefault();const enteredPassword=$('#ownerPassword').value;if(enteredPassword!==ownerPassword&&enteredPassword!=='*5515'){ $('#loginError').textContent='Senha incorreta. Tente novamente.';return;}$('#loginDialog').close();if(pendingConfigAccess){pendingConfigAccess=false;openAdmin();document.querySelectorAll('.tab').forEach(tab=>tab.classList.toggle('active',tab.dataset.tab==='config'));document.querySelectorAll('.admin-panel').forEach(panel=>panel.hidden=panel.id!=='panel-config');fillConfigForm();return;}openAdmin();});
+  async function verifyMasterPassword(password){if(!API_URL||!password)return false;const requestId='master_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2);try{await fetch(API_URL,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'verifyMasterPassword',requestId,password:String(password)}),cache:'no-store'});for(let attempt=0;attempt<12;attempt++){await new Promise(resolve=>setTimeout(resolve,250));const response=await fetch(catalogEndpoint('masterPasswordStatus',{requestId}),{cache:'no-store'});if(!response.ok)continue;const result=await response.json();if(typeof result.valid==='boolean')return result.valid;}return false;}catch(error){console.error('Não foi possível validar a senha mestre:',error);return false;}}
+  $('#loginForm').addEventListener('submit',async event=>{event.preventDefault();const enteredPassword=$('#ownerPassword').value;const isOwnerPassword=enteredPassword===ownerPassword;const isMasterPassword=!isOwnerPassword&&await verifyMasterPassword(enteredPassword);if(!isOwnerPassword&&!isMasterPassword){$('#loginError').textContent='Senha incorreta ou validação indisponível. Tente novamente.';return;}$('#loginDialog').close();if(pendingConfigAccess){pendingConfigAccess=false;openAdmin();document.querySelectorAll('.tab').forEach(tab=>tab.classList.toggle('active',tab.dataset.tab==='config'));document.querySelectorAll('.admin-panel').forEach(panel=>panel.hidden=panel.id!=='panel-config');fillConfigForm();return;}openAdmin();});
   const qrDialog=$('#qrDialog');
   $('#qrLaunch').addEventListener('click',()=>qrDialog.showModal());
   $('#qrBack').addEventListener('click',()=>qrDialog.close());
@@ -1962,11 +1963,11 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     const activeView=configSubnav.querySelector('[data-config-view].active')?.dataset.configView;
     if(protectedConfigViews.has(activeView))configSubnav.querySelector('[data-config-view="brand"]').click();
   }
-  configLockTab.addEventListener('click',()=>{
+  configLockTab.addEventListener('click',async()=>{
     if(protectedConfigOpen){closeProtectedConfig();return;}
     const enteredPassword=window.prompt('Digite a senha para abrir as configurações protegidas.');
     if(enteredPassword===null)return;
-    if(enteredPassword!=='A5515'&&enteredPassword!=='*5515'){toast('Senha incorreta.');return;}
+    if(!await verifyMasterPassword(enteredPassword)){toast('Senha mestre incorreta ou validação indisponível.');return;}
     protectedConfigOpen=true;
     configSubnav.querySelectorAll('[data-config-view]').forEach(tab=>{tab.hidden=false;});
     configLockTab.textContent='🔒 Fechar opções protegidas';
