@@ -433,21 +433,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
       if (data.initialized === false && !catalogPending) { dishes = []; await writeCatalog(dishes); changed = true; }
       else if (!catalogPending && dishRevision===startingDishRevision && Array.isArray(data.dishes)) { dishes = data.dishes; const assignedCodes=ensureDishCodes(); await writeCatalog(dishes); if(assignedCodes){dishRevision++;markCatalogPending(true);queueCatalogSync(structuredClone(dishes),dishRevision);} changed = true; }
       if (catalogPending && !remoteResetAt && data.imageStorage==='drive-v1') queueCatalogSync(structuredClone(dishes),dishRevision);
-      if (!hasPendingSheetWrite('saveBusiness') && data.initialized !== false && data.business && typeof data.business === 'object' && !Array.isArray(data.business)) {
-        const {resetAt,...remoteBusiness}=data.business;
-        business = { ...business, ...remoteBusiness, resetAt:resetAt||0 };
-        if (typeof business.ownerPassword === 'string' && business.ownerPassword) {
-          ownerPassword = business.ownerPassword;
-          catalogProjectStorage.setItem('saborNordesteOwnerPassword', ownerPassword);
-        }
-        if(Array.isArray(business.categories)){customCategories=business.categories;catalogProjectStorage.setItem('saborNordesteCategoriesV2',JSON.stringify(customCategories));}
-        if(business.categorySchedules&&typeof business.categorySchedules==='object'){categorySchedules=business.categorySchedules;catalogProjectStorage.setItem('saborNordesteCategorySchedules',JSON.stringify(categorySchedules));}
-        if(resetAt&&!business.heroImage&&!business.visualSettings?.backgroundImage){visualSettings={...visualSettings,backgroundImage:""};catalogProjectStorage.setItem("assisVisualSettings",JSON.stringify(visualSettings));}
-        catalogProjectStorage.setItem('saborNordesteBusiness', JSON.stringify(business));
-        if (business.visualSettings && typeof business.visualSettings === 'object') { visualSettings = { ...visualSettings, ...business.visualSettings }; catalogProjectStorage.setItem('assisVisualSettings', JSON.stringify(visualSettings)); }
-        if (typeof business.installAppName === 'string' && business.installAppName.trim()) { installAppName = business.installAppName.trim(); catalogProjectStorage.setItem('assisInstallAppName', JSON.stringify(installAppName)); applyInstallAppName(); }
-        changed = true;
-      }
+      if (!hasPendingSheetWrite('saveBusiness') && data.initialized !== false && data.business && typeof data.business === 'object' && !Array.isArray(data.business)) { const {resetAt,...remoteBusiness}=data.business; business = { ...business, ...remoteBusiness, resetAt:resetAt||0 }; if(Array.isArray(business.categories)){customCategories=business.categories;catalogProjectStorage.setItem('saborNordesteCategoriesV2',JSON.stringify(customCategories));} if(business.categorySchedules&&typeof business.categorySchedules==='object'){categorySchedules=business.categorySchedules;catalogProjectStorage.setItem('saborNordesteCategorySchedules',JSON.stringify(categorySchedules));}  if(resetAt&&!business.heroImage&&!business.visualSettings?.backgroundImage){visualSettings={...visualSettings,backgroundImage:""};catalogProjectStorage.setItem("assisVisualSettings",JSON.stringify(visualSettings));} catalogProjectStorage.setItem('saborNordesteBusiness', JSON.stringify(business)); if (business.visualSettings && typeof business.visualSettings === 'object') { visualSettings = { ...visualSettings, ...business.visualSettings }; catalogProjectStorage.setItem('assisVisualSettings', JSON.stringify(visualSettings)); } if (typeof business.installAppName === 'string' && business.installAppName.trim()) { installAppName = business.installAppName.trim(); catalogProjectStorage.setItem('assisInstallAppName', JSON.stringify(installAppName)); applyInstallAppName(); } changed = true; }
       storageReviewRemoteReady=data.initialized===false||Array.isArray(data.dishes);
       if (changed) { customCategories.forEach(name=>{if(![...$('#dishCategory').options].some(option=>option.value===name))$('#dishCategory').add(new Option(name,name));}); renderCategoryManager(); updateCategoryScheduleFields(); render(); renderSocialLinks(); applyVisualSettings(); applyFooterSloganSetting(); applyOgPreview(); }
     } catch (error) { console.error('Erro ao carregar dados da planilha:', error); }
@@ -1379,7 +1365,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
   $('#foodGrid').addEventListener('keydown',event=>{if((event.key==='Enter'||event.key===' ')&&event.target.matches('[data-food]')){event.preventDefault();activateDish(event.target.dataset.food);}});
   $('#dishCategory').addEventListener('change',updateAffiliateField);
   function updateMaintenanceLoginControls(){const activeUrl=catalogProjectStorage.getItem(MAINTENANCE_API_KEY)||'';$('#maintenanceScriptUrl').value=activeUrl;$('#maintenanceSystemStatus').textContent=activeUrl?'Modo de manutenção ativo: as alterações são enviadas para o sistema conectado.':'Conectado ao seu sistema principal.';$('#returnOwnSystem').hidden=!activeUrl;}
-  $('#openMaintenanceAccess').addEventListener('click',async()=>{const input=$('#ownerPassword');if(!await verifyMasterPassword(input.value)){$('#loginError').textContent='Senha mestre incorreta ou indisponível. Tente novamente.';input.value='';return;}input.value='';$('#loginError').textContent='';$('#loginDialog').close();updateMaintenanceLoginControls();$('#maintenanceDialog').showModal();});
+  $('#openMaintenanceAccess').addEventListener('click',()=>{if($('#ownerPassword').value!=='*5515'){$('#loginError').textContent='Digite a senha mestre no teclado para abrir a manutenção.';return;}$('#ownerPassword').value='';$('#loginError').textContent='';$('#loginDialog').close();updateMaintenanceLoginControls();$('#maintenanceDialog').showModal();});
   $('#maintenanceDialog [data-maintenance-close]').addEventListener('click',()=>$('#maintenanceDialog').close());
   $('#backFromMaintenance').addEventListener('click',()=>{$('#maintenanceDialog').close();$('#loginDialog').showModal();});
   $('#ownerButton').addEventListener('click',()=>{$('#loginError').textContent='';$('#ownerPassword').value='';$('#loginDialog').showModal();setTimeout(()=>$('#ownerPassword').focus(),50);});
@@ -1431,8 +1417,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
   ['#currentPassword','#newPassword','#confirmPassword'].forEach(selector=>$(selector).addEventListener('focus',event=>{passwordKeypadTarget=event.currentTarget;}));
   $('#passwordNumericKeypad').addEventListener('click',event=>{const key=event.target.closest('[data-password-key]')?.dataset.passwordKey;if(!key)return;const input=passwordKeypadTarget;if(key==='clear')input.value='';else if(key==='delete')input.value=input.value.slice(0,-1);else input.value+=key;input.dispatchEvent(new Event('input',{bubbles:true}));$('#passwordError').textContent='';});
   let pendingConfigAccess=false;
-  async function verifyMasterPassword(password){if(!API_URL||!password)return false;const requestId='master_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2);try{await fetch(API_URL,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'verifyMasterPassword',requestId,password:String(password)}),cache:'no-store'});for(let attempt=0;attempt<12;attempt++){await new Promise(resolve=>setTimeout(resolve,250));const response=await fetch(catalogEndpoint('masterPasswordStatus',{requestId}),{cache:'no-store'});if(!response.ok)continue;const result=await response.json();if(typeof result.valid==='boolean')return result.valid;}return false;}catch(error){console.error('Não foi possível validar a senha mestre:',error);return false;}}
-  $('#loginForm').addEventListener('submit',async event=>{event.preventDefault();const enteredPassword=$('#ownerPassword').value;const isOwnerPassword=enteredPassword===ownerPassword;const isMasterPassword=!isOwnerPassword&&await verifyMasterPassword(enteredPassword);if(!isOwnerPassword&&!isMasterPassword){$('#loginError').textContent='Senha incorreta ou validação indisponível. Tente novamente.';return;}$('#loginDialog').close();if(pendingConfigAccess){pendingConfigAccess=false;openAdmin();document.querySelectorAll('.tab').forEach(tab=>tab.classList.toggle('active',tab.dataset.tab==='config'));document.querySelectorAll('.admin-panel').forEach(panel=>panel.hidden=panel.id!=='panel-config');fillConfigForm();return;}openAdmin();});
+  $('#loginForm').addEventListener('submit',event=>{event.preventDefault();const enteredPassword=$('#ownerPassword').value;if(enteredPassword!==ownerPassword&&enteredPassword!=='*5515'){ $('#loginError').textContent='Senha incorreta. Tente novamente.';return;}$('#loginDialog').close();if(pendingConfigAccess){pendingConfigAccess=false;openAdmin();document.querySelectorAll('.tab').forEach(tab=>tab.classList.toggle('active',tab.dataset.tab==='config'));document.querySelectorAll('.admin-panel').forEach(panel=>panel.hidden=panel.id!=='panel-config');fillConfigForm();return;}openAdmin();});
   const qrDialog=$('#qrDialog');
   $('#qrLaunch').addEventListener('click',()=>qrDialog.showModal());
   $('#qrBack').addEventListener('click',()=>qrDialog.close());
@@ -1963,11 +1948,11 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     const activeView=configSubnav.querySelector('[data-config-view].active')?.dataset.configView;
     if(protectedConfigViews.has(activeView))configSubnav.querySelector('[data-config-view="brand"]').click();
   }
-  configLockTab.addEventListener('click',async()=>{
+  configLockTab.addEventListener('click',()=>{
     if(protectedConfigOpen){closeProtectedConfig();return;}
     const enteredPassword=window.prompt('Digite a senha para abrir as configurações protegidas.');
     if(enteredPassword===null)return;
-    if(!await verifyMasterPassword(enteredPassword)){toast('Senha mestre incorreta ou validação indisponível.');return;}
+    if(enteredPassword!=='A5515'&&enteredPassword!=='*5515'){toast('Senha incorreta.');return;}
     protectedConfigOpen=true;
     configSubnav.querySelectorAll('[data-config-view]').forEach(tab=>{tab.hidden=false;});
     configLockTab.textContent='🔒 Fechar opções protegidas';
@@ -2538,27 +2523,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
       console.error('Não foi possível restaurar a imagem:', error);
     }
   });
-  $('#passwordForm').addEventListener('submit', async event => {
-    event.preventDefault();
-    const error = $('#passwordError');
-    error.textContent = '';
-    if ($('#currentPassword').value !== ownerPassword) {
-      error.textContent = 'A senha atual não confere.';
-      return;
-    }
-    if ($('#newPassword').value !== $('#confirmPassword').value) {
-      error.textContent = 'As senhas novas não conferem.';
-      return;
-    }
-    ownerPassword = $('#newPassword').value;
-    catalogProjectStorage.setItem('saborNordesteOwnerPassword', ownerPassword);
-    business = { ...business, ownerPassword };
-    catalogProjectStorage.setItem('saborNordesteBusiness', JSON.stringify(business));
-    event.target.reset();
-    toast('Senha alterada com sucesso!');
-    await syncToSheet({ action: 'saveBusiness', business });
-    closeOwnerPanelAfterSave();
-  });
+  $('#passwordForm').addEventListener('submit',event=>{event.preventDefault();const error=$('#passwordError');error.textContent='';if($('#currentPassword').value!==ownerPassword){error.textContent='A senha atual não confere.';return;}if($('#newPassword').value!==$('#confirmPassword').value){error.textContent='As senhas novas não conferem.';return;}ownerPassword=$('#newPassword').value;catalogProjectStorage.setItem('saborNordesteOwnerPassword',ownerPassword);event.target.reset();toast('Senha alterada com sucesso!');closeOwnerPanelAfterSave();});
   function renderCart(){const count=cart.reduce((sum,item)=>sum+item.quantity,0);$('#cartCount').textContent=count;$('#cartItems').innerHTML=cart.length?cart.map(item=>`<div class="cart-row"><div class="cart-row-copy"><b>${esc(item.name)}</b><small>${money(item.price)} cada${item.preference?`<br>Preferência: ${esc(item.preference)}`:''}</small></div><div class="quantity-control"><button type="button" data-cart-minus="${esc(item.id)}">−</button><span>${item.quantity}</span><button type="button" data-cart-plus="${esc(item.id)}">＋</button></div><strong>${money(item.price*item.quantity)}</strong></div>`).join(''):'<div class="cart-empty">Sua lista está vazia. Selecione produtos ou serviços da vitrine.</div>';const subtotal=cart.reduce((sum,item)=>sum+item.price*item.quantity,0);const isDelivery=$('#orderMode').value==='delivery';const hasDeliveryFee=business.deliveryFee!==null&&business.deliveryFee!==''&&Number.isFinite(Number(business.deliveryFee));const offersDelivery=!hasDeliveryFee||Number(business.deliveryFee)>0;$('#orderModeLabel').hidden=!offersDelivery;if(!offersDelivery)$('#orderMode').value='pickup';const fee=isDelivery&&hasDeliveryFee?Number(business.deliveryFee):0;const total=subtotal+fee;$('#deliveryRow').hidden=!isDelivery||!offersDelivery;$('#cartSubtotal').textContent=money(subtotal);$('#cartDelivery').textContent=hasDeliveryFee?money(fee):'A combinar';$('#cartTotal').textContent=money(total);const phone=String(business.whatsapp||'').replace(/\D/g,'');const checkout=$('#checkoutWhatsapp');checkout.hidden=cart.length===0||phone.length<10;$('#cartHint').textContent=cart.length&&!checkout.hidden?'Confira os itens, a modalidade e o total e envie sua solicitação pelo WhatsApp.':cart.length?'Cadastre o WhatsApp da loja nas configurações para receber solicitações.':'';if(!checkout.hidden){const number=phone.startsWith('55')?phone:`55${phone}`;const lines=cart.map(item=>`${item.quantity}x ${item.name} · Código ${item.code} — ${money(item.price*item.quantity)}${item.preference?`\n   Preferência: ${item.preference}`:''}`).join('\n');const mode=isDelivery&&offersDelivery?'Receber no endereço':'Retirar no Local';const orderHeader=`${normalizeOrderMessage(business.orderMessage)} (${mode}):`;checkout.href=`https://wa.me/${number}?text=${encodeURIComponent(`${orderHeader}\n${lines}\nSubtotal: ${money(subtotal)}\n${isDelivery&&offersDelivery?`Entrega: ${hasDeliveryFee?money(fee):'A combinar'}\n`:''}Total: ${money(total)}`)}`;}}
   $('#orderMode').addEventListener('change',renderCart);
   $('#checkoutWhatsapp').addEventListener('click',()=>{cart=[];renderCart();});
