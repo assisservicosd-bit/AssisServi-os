@@ -2222,7 +2222,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
   }
   let dishTextCorrectionInProgress=false,skipDishTextCorrectionOnce=false;
   $('#dishForm').addEventListener('submit',async event=>{
-    if(!geminiConfigured)return;
+    return;
     if(skipDishTextCorrectionOnce){skipDishTextCorrectionOnce=false;return;}
     if(dishTextCorrectionInProgress){event.preventDefault();event.stopImmediatePropagation();return;}
     dishTextCorrectionInProgress=true;event.preventDefault();event.stopImmediatePropagation();
