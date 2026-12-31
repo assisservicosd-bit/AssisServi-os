@@ -3312,7 +3312,15 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
   void initializeCatalog().then(async()=>{
     try{
       $('#ownerButton').disabled=false;
-            const availabilitySignature=()=>dishes.map(dish=>dish.id+':'+Number(isDishAvailable(dish,Date.now()))).join('|');
+      customCategories.forEach(name=>{if(![...$('#dishCategory').options].some(option=>option.value===name))$('#dishCategory').add(new Option(name,name));});
+      renderCategoryManager();
+      updateCategoryScheduleFields();
+      render();
+      renderSocialLinks();
+      applyVisualSettings();
+      applyFooterSloganSetting();
+      applyOgPreview();
+      const availabilitySignature=()=>dishes.map(dish=>dish.id+':'+Number(isDishAvailable(dish,Date.now()))).join('|');
       let lastAvailability=availabilitySignature();
       window.setInterval(()=>{
         if(document.hidden)return;
@@ -3320,14 +3328,17 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
         const next=availabilitySignature();
         if(next!==lastAvailability){lastAvailability=next;render();}
       },15000);
-      await retryPendingSheetWrites();
-      await loadFromSheet();
+      if(navigator.onLine!==false){
+        await flushOfflineSync();
+        await retryPendingSheetWrites();
+        await loadFromSheet();
       void refreshAudioLibrary(true).catch(error=>console.error('Não foi possível carregar os áudios:',error));
+      }
       let liveRefreshTask=null;
       const refreshLiveData=()=>{
-        if(document.hidden||adminDialog.open||$('#foodDialog').open||$('#cartDialog').open||catalogPending||catalogSyncBusy)return Promise.resolve();
+        if(navigator.onLine===false||document.hidden||adminDialog.open||$('#foodDialog').open||$('#cartDialog').open||catalogPending||catalogSyncBusy)return Promise.resolve();
         if(liveRefreshTask)return liveRefreshTask;
-        liveRefreshTask=(async()=>{await retryPendingSheetWrites();await loadFromSheet();try{await refreshAudioLibrary(false);}catch(error){console.error('Não foi possível atualizar a lista de áudios:',error);}})().finally(()=>{liveRefreshTask=null;});
+        liveRefreshTask=(async()=>{await flushOfflineSync();await retryPendingSheetWrites();await loadFromSheet();try{await refreshAudioLibrary(false);}catch(error){console.error('Não foi possível atualizar a lista de áudios:',error);}})().finally(()=>{liveRefreshTask=null;});
         return liveRefreshTask;
       };
       window.setInterval(()=>{void refreshLiveData();},30000);
