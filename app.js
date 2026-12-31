@@ -1802,7 +1802,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
   configPanel.querySelector('.form-actions').before($('#removeVisualBackground'));
   const configSubnav=document.createElement('div');configSubnav.className='config-subtabs';configSubnav.setAttribute('role','tablist');
   const protectedConfigViews=new Set(['hero','integrations','storage','more','information','categoryButtons']);
-  const configSections=[['brand','Marca'],['categories','Categorias'],['categoryButtons','Botões por categoria'],['hero','Imagem do topo'],['integrations','Integrações'],['storage','Contas Google Drive'],['more','Outras opções'],['information','Informação']];
+  const configSections=[['brand','Marca'],['categories','Categorias'],['specialCategory','Especial do dia'],['categoryButtons','Botões por categoria'],['hero','Imagem do topo'],['integrations','Integrações'],['storage','Contas Google Drive'],['more','Outras opções'],['information','Informação']];
   configSubnav.innerHTML=configSections.map(([id,title],index)=>`<button type="button" class="config-subtab${index===0?' active':''}" role="tab" aria-selected="${index===0}" data-config-view="${id}"${protectedConfigViews.has(id)?' hidden':''}>${title}</button>`).join('')+'<button type="button" class="config-subtab config-lock-tab" data-config-unlock aria-pressed="false">🔒 Opções protegidas</button>';
   const configViews=Object.fromEntries(configSections.map(([id],index)=>{const panel=document.createElement('div');panel.className='config-view form-grid';panel.dataset.configViewPanel=id;panel.hidden=index!==0;return[id,panel];}));
   configViews.information.innerHTML='<form id="informationForm"><p>Informações privadas do proprietário.</p><label>Anotações<textarea id="ownerNotes" rows="4" placeholder="Anotações privadas"></textarea></label><label>E-mail<input id="ownerEmail" type="email" autocomplete="off" placeholder="seu@email.com"></label><label>Endereço do GitHub<input id="ownerGithub" type="url" inputmode="url" autocomplete="off" placeholder="https://github.com/usuario"></label><label>URL script<input id="ownerScriptUrl" type="url" inputmode="url" autocomplete="off" placeholder="https://..."></label><label>Senhas<input id="ownerSecrets" type="password" autocomplete="new-password" placeholder="Senhas privadas"></label><button id="toggleOwnerSecrets" class="text-button" type="button" aria-pressed="false">Mostrar senhas</button><div class="form-actions"><button class="primary-button" type="submit">Salvar informações <span>✓</span></button></div></form>';
@@ -2247,6 +2247,9 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
   $('#dishForm').addEventListener('submit',event=>{if($('#dishCategory').value!==specialCategoryName)return;const start=getSplitDateTime('dishSpecialStart'),end=getSplitDateTime('dishSpecialEnd');if(!start&&!end)return;if(!start||!end||new Date(end)<=new Date(start)){event.preventDefault();event.stopImmediatePropagation();toast('Preencha o início e o fim do período, com o fim depois do início.');}},true);
   const categoryTools=document.createElement('div');categoryTools.className='category-tools';categoryTools.innerHTML='<form id="categoryForm"><label for="newCategory">Criar categoria</label><div><input id="newCategory" maxlength="30" placeholder="Ex.: Combos" required><button class="primary-button" type="submit">Adicionar</button></div><div id="categoryManager" class="category-manager"></div></form><section class="special-category-settings" hidden><label for="scheduleCategory">Configurar período da categoria</label><select id="scheduleCategory"></select><div id="specialCategoryFields" hidden><p>Defina quando “Especial do dia” ficará visível na vitrine.</p><fieldset class="schedule-point"><legend>Início</legend><label>Data<input id="specialCategoryStartDate" type="date"></label><label>Hora<input id="specialCategoryStartTime" type="time"></label></fieldset><fieldset class="schedule-point"><legend>Fim</legend><label>Data<input id="specialCategoryEndDate" type="date"></label><label>Hora<input id="specialCategoryEndTime" type="time"></label></fieldset><button id="saveCategorySchedule" class="primary-button" type="button">Salvar período</button><button id="clearCategorySchedule" class="text-button" type="button">Remover período</button></div></section>';
   configViews.categories.append(categoryTools);
+  configViews.specialCategory.innerHTML='<form id="specialCategoryNameForm"><h3>Nome da categoria especial</h3><p>Altere o nome exibido na vitrine. Os produtos e o período programado serão atualizados junto com a categoria.</p><label for="specialCategoryNameInput">Nome da categoria<input id="specialCategoryNameInput" type="text" maxlength="30" required></label><div class="form-actions"><button class="primary-button" type="submit">Salvar nome</button></div></form>';
+  $('#specialCategoryNameInput').value=specialCategoryName;
+  $('#specialCategoryNameForm').addEventListener('submit',async event=>{event.preventDefault();await renameSpecialCategory($('#specialCategoryNameInput').value);});
   const platformReset=document.createElement('section');
   platformReset.className='platform-reset';
   platformReset.innerHTML='<h3>Zerar plataforma</h3><p>Apaga os produtos, as configurações e as fotos das pastas Fotos do catalogo conectadas. Desconecta as contas adicionais e desativa o Drive principal. Os arquivos estáticos do site, como a capa de compartilhamento e icon.ico, ficam no projeto.</p><button id="resetPlatform" class="danger-button" type="button">Zerar sistema e contas do Google Drive</button>';
@@ -2404,7 +2407,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     updateCategoryActionOptions();
     const markup=customCategories.map(name=>{
       const label=esc(name);
-      const action=name===specialCategoryName?'<button type="button" data-rename-special-category>Renomear</button>':fixedCategories.includes(name)?'<small>Fixo</small>':'<button type="button" data-remove-category="'+label+'" aria-label="Excluir categoria '+label+'">Excluir</button>';
+      const action=name===specialCategoryName?'<small>Edite na aba Especial do dia</small>':fixedCategories.includes(name)?'<small>Fixo</small>':'<button type="button" data-remove-category="'+label+'" aria-label="Excluir categoria '+label+'">Excluir</button>';
       return '<span class="managed-category">'+label+' '+action+'</span>';
     }).join('');
     $('#categoryManager').innerHTML=markup;
@@ -2433,9 +2436,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     renderCategoryManager();render();
     if(await syncToSheet({action:'saveBusiness',business}))toast('Categoria removida da planilha.');
   }
-  async function renameSpecialCategory(){
-    const nextName=window.prompt('Novo nome da categoria Especial do dia:',specialCategoryName);
-    if(nextName===null)return;
+  async function renameSpecialCategory(nextName){
     const name=nextName.trim();
     if(!name||name.length>30){toast('Informe um nome com até 30 caracteres.');return;}
     if(normalizeCategory(name)!==normalizeCategory(specialCategoryName)&&customCategories.some(item=>normalizeCategory(item)===normalizeCategory(name))){toast('Essa categoria já existe.');return;}
@@ -2452,6 +2453,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     business={...business,categories:customCategories,categorySchedules};
     $('#dishCategory').querySelector('option[value="'+CSS.escape(oldName)+'"]')?.remove();
     $('#dishCategory').add(new Option(name,name));
+    $('#specialCategoryNameInput').value=name;
     scheduleCategory.innerHTML=fixedCategories.map(item=>`<option value="${esc(item)}">${esc(item)}</option>`).join('');
     scheduleCategory.value=name;
     updateCategoryScheduleFields();
@@ -2463,7 +2465,6 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
   for(const [formId,inputId,listId] of [['categoryForm','newCategory','categoryManager']]){
     $('#'+formId).addEventListener('submit',async event=>{event.preventDefault();await addCatalogCategory($('#'+inputId));});
     $('#'+listId).addEventListener('click',async event=>{
-      if(event.target.closest('[data-rename-special-category]')){await renameSpecialCategory();return;}
       const button=event.target.closest('[data-remove-category]');
       if(button)await removeCatalogCategory(button.dataset.removeCategory);
     });
