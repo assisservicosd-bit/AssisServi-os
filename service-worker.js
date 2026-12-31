@@ -1,8 +1,8 @@
 'use strict';
 
 const CACHE_PREFIX = 'catalog-template:' + encodeURIComponent(self.registration.scope) + ':';
-const CACHE_NAME = CACHE_PREFIX + 'v27';
-const CORE_FILES = ['./index.html','./styles.css?v=300','./settings.css?v=274','./app.js?v=catalogo-v279','./manifest.webmanifest?v=274','./icon.ico','./icon-192.png','./icon-512.png','./icon-512-maskable.png','./apple-touch-icon.png','./QRCOD.png'];
+const CACHE_NAME = CACHE_PREFIX + 'v28';
+const CORE_FILES = ['./','./index.html','./styles.css?v=300','./settings.css?v=274','./app.js?v=catalogo-v280','./manifest.webmanifest?v=274','./icon.ico','./icon-192.png','./icon-512.png','./icon-512-maskable.png','./apple-touch-icon.png','./QRCOD.png'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache =>
     Promise.all(CORE_FILES.map(url => cache.add(url).catch(() => null)))
@@ -64,7 +64,12 @@ self.addEventListener('activate', event => {
 
 self.addEventListener('fetch', event => {
   const request = event.request;
-  if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
+  if (request.method !== 'GET') return;
+  const requestUrl = new URL(request.url);
+  if (requestUrl.hostname === 'google.com' || requestUrl.hostname.endsWith('.google.com') || requestUrl.hostname === 'googleusercontent.com' || requestUrl.hostname.endsWith('.googleusercontent.com') || requestUrl.hostname === 'script.google.com' || requestUrl.hostname.endsWith('.script.google.com')) return;
+  const sameOrigin = requestUrl.origin === self.location.origin;
+  const cacheableImage = request.destination === 'image';
+  if (!sameOrigin && !cacheableImage) return;
   if (request.mode === 'navigate') {
     const network = fetch(request).then(response => {
       if (response.ok) {
@@ -81,11 +86,14 @@ self.addEventListener('fetch', event => {
   event.respondWith(caches.open(CACHE_NAME).then(cache => cache.match(request)).then(cached => {
     if (cached) return cached;
     return fetch(request).then(response => {
-      if (response.ok) {
+      if (response.ok || response.type === 'opaque') {
         const copy = response.clone();
-        caches.open(CACHE_NAME).then(cache => cache.put(request, copy));
+        return caches.open(CACHE_NAME).then(cache => cache.put(request, copy)).then(() => response);
       }
       return response;
-    });
+    }).catch(error => caches.match(request).then(cached => {
+      if (cached) return cached;
+      throw error;
+    }));
   }));
 });
