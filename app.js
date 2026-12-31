@@ -160,10 +160,10 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     container.hidden=!links;
   }
   // Keep the saved WhatsApp cover from the catalog settings when one exists.
-  const defaultOgImage = new URL('capa-compartilhamento.jpg', location.href).href;
+  const defaultOgImage = '';
   const legacyOgControls=document.createElement('div');legacyOgControls.className='og-settings';legacyOgControls.innerHTML='<h3>Capa do link compartilhado</h3><p>A capa é o arquivo <strong>capa-compartilhamento.jpg</strong> na raiz do projeto. Para trocar, substitua esse JPEG e publique o projeto. O WhatsApp usa a imagem publicada no link.</p><div class="og-preview"><img id="ogImagePreview" alt="Imagem da prévia de divulgação"><span id="ogPreviewEmpty" hidden>Imagem indisponível</span><b id="ogTitlePreview"></b></div><details><summary>Trocar o ícone do site</summary><p>Substitua <strong>icon.ico</strong> na raiz do projeto e publique o site.</p></details>';$('#identityForm').append(legacyOgControls);
   function applyOgPreview() {
-    const normalized = defaultOgImage;
+    const normalized = business.ogImage || defaultOgImage;
     const imageMeta = document.querySelector('meta[property="og:image"]');
     const secureMeta = document.querySelector('meta[property="og:image:secure_url"]');
     const titleMeta = document.querySelector('meta[property="og:title"]');
@@ -640,7 +640,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     const mapImage=resolveMapImage(business.mapImage);
     if(mapImage.startsWith('drive:'))setDishImage($('#footerMapImage'),mapImage);else $('#footerMapImage').src=mapImage;
     const deliveryImage=$('#deliveryImage');
-    if(deliveryImage){const deliverySource=business.deliveryImage||'entrega.png';if(deliverySource.startsWith('drive:'))setDishImage(deliveryImage,deliverySource);else deliveryImage.src=deliverySource;deliveryImage.hidden=business.deliveryImageEnabled!==true;}
+    if(deliveryImage){const deliverySource=business.deliveryImage||'';if(deliverySource.startsWith('drive:'))setDishImage(deliveryImage,deliverySource);else if(deliverySource)deliveryImage.src=deliverySource;else deliveryImage.removeAttribute('src');deliveryImage.hidden=business.deliveryImageEnabled!==true||!deliverySource;}
     renderBusinessHours();
     const now=Date.now();
     // Mostra categorias com itens cadastrados. O Especial do dia precisa
@@ -2495,7 +2495,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
         newHeroImage = heroImageDraft || await compactImage(file,1600,0.86);
       }
       const deliveryFile=$('#editDeliveryImage').files[0];
-      let newDeliveryImage=deliveryImageDraft||business.deliveryImage||'entrega.png';
+      let newDeliveryImage=deliveryImageDraft||business.deliveryImage||'';
       if(deliveryFile||newDeliveryImage.startsWith('data:image/')){
         if(deliveryFile&&deliveryFile.size>8*1024*1024){toast('A imagem de entrega deve ter até 8 MB.');return;}
         const imageData=deliveryImageDraft.startsWith('data:image/')?deliveryImageDraft:deliveryFile?await compactDeliveryImage(deliveryFile):newDeliveryImage;
@@ -2608,8 +2608,8 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     try{deliveryImageDraft=await compactDeliveryImage(file);$('#editDeliveryImagePreview').src=deliveryImageDraft;}
     catch(error){console.error('Não foi possível carregar a imagem de entrega:',error);toast('Não foi possível carregar a imagem de entrega.');event.currentTarget.value='';}
   });
-  $('#resetDeliveryImage').addEventListener('click',()=>{deliveryImageDraft='entrega.png';$('#editDeliveryImage').value='';$('#editDeliveryImagePreview').src='entrega.png';});
-  $('.admin-tabs [data-tab="identity"]').addEventListener('click',()=>{const source=business.deliveryImage||'entrega.png';setDishImage($('#editDeliveryImagePreview'),source);});
+  $('#resetDeliveryImage').addEventListener('click',()=>{deliveryImageDraft='';$('#editDeliveryImage').value='';$('#editDeliveryImagePreview').removeAttribute('src');});
+  $('.admin-tabs [data-tab="identity"]').addEventListener('click',()=>{const source=business.deliveryImage||'';if(source)setDishImage($('#editDeliveryImagePreview'),source);else $('#editDeliveryImagePreview').removeAttribute('src');});
 
   const themeMonths=[['dia-a-dia','Tema do dia a dia'],['janeiro','Janeiro'],['fevereiro','Fevereiro'],['marco','Março'],['abril','Abril'],['maio','Maio'],['junho','Junho'],['julho','Julho'],['agosto','Agosto'],['setembro','Setembro'],['outubro','Outubro'],['novembro','Novembro'],['dezembro','Dezembro']];
   function fitMonthlyFrame(data){
