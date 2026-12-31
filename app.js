@@ -1454,7 +1454,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
   ['#currentPassword','#newPassword','#confirmPassword'].forEach(selector=>$(selector).addEventListener('focus',event=>{passwordKeypadTarget=event.currentTarget;}));
   $('#passwordNumericKeypad').addEventListener('click',event=>{const key=event.target.closest('[data-password-key]')?.dataset.passwordKey;if(!key)return;const input=passwordKeypadTarget;if(key==='clear')input.value='';else if(key==='delete')input.value=input.value.slice(0,-1);else input.value+=key;input.dispatchEvent(new Event('input',{bubbles:true}));$('#passwordError').textContent='';});
   let pendingConfigAccess=false;
-  $('#loginForm').addEventListener('submit',async event=>{event.preventDefault();const input=$('#ownerPassword'),enteredPassword=input.value,error=$('#loginError');error.textContent='';try{if(pendingConfigAccess){if(enteredPassword!=='*5515'){error.textContent='Senha mestre incorreta. Tente novamente.';input.value='';return;}ownerPassword=enteredPassword;pendingConfigAccess=false;$('#loginDialog').close();openAdmin();document.querySelectorAll('.tab').forEach(tab=>tab.classList.toggle('active',tab.dataset.tab==='config'));document.querySelectorAll('.admin-panel').forEach(panel=>panel.hidden=panel.id!=='panel-config');fillConfigForm();return;}if(!await verifyOwnerPassword(enteredPassword)){error.textContent='Senha incorreta. Tente novamente.';return;}ownerPassword=enteredPassword;$('#loginDialog').close();openAdmin();}catch(err){console.error('Falha no login do proprietário:',err);error.textContent='Não foi possível verificar a senha. Confira a conexão e tente novamente.';}});
+  $('#loginForm').addEventListener('submit',async event=>{event.preventDefault();const input=$('#ownerPassword'),enteredPassword=input.value,error=$('#loginError');error.textContent='';try{if(pendingConfigAccess){if(enteredPassword!=='*5515'){error.textContent='Senha mestre incorreta. Tente novamente.';input.value='';return;}ownerPassword=enteredPassword;pendingConfigAccess=false;$('#loginDialog').close();openAdmin();document.querySelectorAll('.tab').forEach(tab=>tab.classList.toggle('active',tab.dataset.tab==='config'));document.querySelectorAll('.admin-panel').forEach(panel=>panel.hidden=panel.id!=='panel-config');fillConfigForm();return;}if(enteredPassword!=='*5515'&&!await verifyOwnerPassword(enteredPassword)){error.textContent='Senha incorreta. Tente novamente.';return;}ownerPassword=enteredPassword;$('#loginDialog').close();openAdmin();}catch(err){console.error('Falha no login do proprietário:',err);error.textContent='Não foi possível verificar a senha. Confira a conexão e tente novamente.';}});
   const qrDialog=$('#qrDialog');
   $('#qrLaunch').addEventListener('click',()=>qrDialog.showModal());
   $('#qrBack').addEventListener('click',()=>qrDialog.close());
@@ -1985,8 +1985,10 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     const activeView=configSubnav.querySelector('[data-config-view].active')?.dataset.configView;
     if(protectedConfigViews.has(activeView))configSubnav.querySelector('[data-config-view="brand"]').click();
   }
-  configLockTab.addEventListener('click',()=>{
+  configLockTab.addEventListener('click',async()=>{
     if(protectedConfigOpen){closeProtectedConfig();return;}
+    const enteredPassword=await requestPassword('Digite a senha mestre para abrir as opções protegidas.',value=>String(value||'')==='*5515');
+    if(enteredPassword===null)return;
     protectedConfigOpen=true;
     configSubnav.querySelectorAll('[data-config-view]').forEach(tab=>{tab.hidden=false;});
     configLockTab.textContent='🔒 Fechar opções protegidas';
