@@ -153,6 +153,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     });
   }
   function finishInitialCatalogLoad(loaded){
+    clearTimeout(window.catalogLoadWatchdog);
     const notice=document.getElementById('initialCatalogNotice');
     if(!notice)return;
     if(loaded){notice.remove();return;}
@@ -541,7 +542,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     try {
       const response = await fetchWithTimeout(API_URL, { method: 'GET', cache: 'no-store' }, 15000);
       if (!response.ok) throw new Error(`Resposta HTTP ${response.status}`);
-      const data = await response.json();
+      const data = await Promise.race([response.json(),new Promise((_,reject)=>setTimeout(()=>reject(new Error('Tempo de leitura excedido')),15000))]);
       if (data.catalogProtocol !== 'assis-catalog-v1') {
         catalogBackendReady=false;
         toast('Apps Script incompatível. Publique o script.txt deste modelo.');
