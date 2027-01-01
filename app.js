@@ -38,12 +38,10 @@ const catalogRawStorage = (() => {
 const catalogActiveUrl = catalogRawStorage.getItem(catalogStorageRoot + 'assisMaintenanceApiUrl') || CATALOG_PROJECT_URL;
 const catalogDataRoot = 'catalog:v1:' + encodeURIComponent(catalogActiveUrl) + ':';
 const catalogStorageKey = key => (['assisMaintenanceApiUrl','assisLastFixedApiUrl'].includes(key) ? catalogStorageRoot : catalogDataRoot) + key;
-const catalogSessionStorage = new Map();
-const persistentPreferences = new Set(['assisMaintenanceApiUrl','assisLastFixedApiUrl']);
 const catalogProjectStorage = {
-  getItem: key => persistentPreferences.has(key) ? catalogRawStorage.getItem(catalogStorageKey(key)) : (catalogSessionStorage.get(key) ?? null),
-  setItem: (key, value) => persistentPreferences.has(key) ? catalogRawStorage.setItem(catalogStorageKey(key), value) : catalogSessionStorage.set(key, String(value)),
-  removeItem: key => persistentPreferences.has(key) ? catalogRawStorage.removeItem(catalogStorageKey(key)) : catalogSessionStorage.delete(key)
+  getItem: key => catalogRawStorage.getItem(catalogStorageKey(key)),
+  setItem: (key, value) => catalogRawStorage.setItem(catalogStorageKey(key), value),
+  removeItem: key => catalogRawStorage.removeItem(catalogStorageKey(key))
 };
 const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUrl);
 (() => {
