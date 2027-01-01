@@ -12,6 +12,22 @@ const CORE_FILES = [
   './entrega.png'
 ];
 
+self.addEventListener('install', event => {
+  event.waitUntil(
+    caches.open(CACHE_NAME)
+      .then(cache => Promise.all(CORE_FILES.map(url => cache.add(url).catch(() => null))))
+      .then(() => self.skipWaiting())
+  );
+});
+
+self.addEventListener('activate', event => {
+  event.waitUntil(
+    caches.keys()
+      .then(names => Promise.all(names.filter(name => name.startsWith(CACHE_PREFIX) && name !== CACHE_NAME).map(name => caches.delete(name))))
+      .then(() => self.clients.claim())
+  );
+});
+
 // Recebe mensagens enviadas pelo serviço Web Push associado à inscrição do
 // navegador. O payload pode conter title, body, icon, badge, tag e url.
 self.addEventListener('push', event => {
