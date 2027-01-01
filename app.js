@@ -1824,16 +1824,51 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
   let audioLibrary={voice:null,music:[]},audioRecorder=null,audioRecordingChunks=[],selectedVoiceFile=null,selectedMusicFile=null;
   const audioDataCache=new Map();let backgroundMusicIndex=0,resumeMusicWhenVisible=false,musicNeedsLoad=false;
   const voicePreview=$('#dailyAudioPreview'),musicPreview=$('#backgroundMusicPreview'),dailyPlayback=$('#dailyAudio'),musicPlayback=$('#backgroundMusicAudio');
+  const BACKGROUND_MUSIC_LEVEL=0.01;
+  let backgroundAudioContext=null,backgroundMusicGain=null;
+  function prepareBackgroundMusic(){
+    const AudioContextClass=window.AudioContext||window.webkitAudioContext;
+    if(!backgroundMusicGain&&AudioContextClass){
+      try{
+        const context=new AudioContextClass();
+        const gain=context.createGain();
+        gain.gain.setValueAtTime(BACKGROUND_MUSIC_LEVEL,context.currentTime);
+        gain.connect(context.destination);
+        const source=context.createMediaElementSource(musicPlayback);
+        source.connect(gain);
+        backgroundAudioContext=context;backgroundMusicGain=gain;
+      }catch(error){console.warn("Controle de ganho indisponível:",error);}
+    }
+    if(backgroundMusicGain){
+      backgroundMusicGain.gain.setValueAtTime(BACKGROUND_MUSIC_LEVEL,backgroundAudioContext.currentTime);
+      if(musicPlayback.volume!==1)musicPlayback.volume=1;
+      if(backgroundAudioContext.state==="suspended")void backgroundAudioContext.resume().catch(()=>{});
+      return true;
+    }
+    musicPlayback.volume=BACKGROUND_MUSIC_LEVEL;
+    return Math.abs(musicPlayback.volume-BACKGROUND_MUSIC_LEVEL)<0.001;
+  }
+  musicPlayback.addEventListener("volumechange",()=>{
+    const expected=backgroundMusicGain?1:BACKGROUND_MUSIC_LEVEL;
+    if(Math.abs(musicPlayback.volume-expected)>0.001)musicPlayback.volume=expected;
+    if(backgroundMusicGain)backgroundMusicGain.gain.setValueAtTime(BACKGROUND_MUSIC_LEVEL,backgroundAudioContext.currentTime);
+  });
+  const resumeBackgroundAudioContext=()=>{
+    if(backgroundAudioContext?.state==="suspended")void backgroundAudioContext.resume().catch(()=>{});
+  };
+  document.addEventListener("pointerdown",resumeBackgroundAudioContext,true);
+  document.addEventListener("touchend",resumeBackgroundAudioContext,true);
+  document.addEventListener("keydown",resumeBackgroundAudioContext,true);
   function audioFileData(file){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result||''));reader.onerror=()=>reject(new Error('Não foi possível ler o arquivo de áudio.'));reader.readAsDataURL(file);});}
   function setAudioPreview(player,file){if(player.dataset.previewUrl)URL.revokeObjectURL(player.dataset.previewUrl);player.dataset.previewUrl=URL.createObjectURL(file);player.src=player.dataset.previewUrl;player.hidden=false;}
   async function getSavedAudioData(item){if(audioDataCache.has(item.id))return audioDataCache.get(item.id);const response=await fetch(catalogEndpoint('audioFile',{fileId:item.id}),{cache:'no-store'});if(!response.ok)throw new Error('Não foi possível carregar o áudio.');const data=await response.json();if(!data.dataUrl)throw new Error(data.error||'Áudio indisponível.');audioDataCache.set(item.id,data.dataUrl);return data.dataUrl;}
   function configureSavedAudioPlayer(player,item){if(player.dataset.boundAudioId===item.id)return;player.dataset.boundAudioId=item.id;player.addEventListener('play',async()=>{if(player.dataset.audioReady==='true')return;player.pause();try{player.src=await getSavedAudioData(item);player.dataset.audioReady='true';await player.play();}catch(error){player.title=error.message||'Áudio indisponível.';}},{once:true});}
   function updateAudioPlaybackButtons(){const voiceButton=$('#dailyAudioPlay'),musicButton=$('#backgroundMusicPlay');voiceButton.hidden=!audioLibrary.voice;musicButton.hidden=true;}
-  async function playBackgroundTrack(index=0){const button=$('#backgroundMusicPlay');button.hidden=true;if(!audioLibrary.music.length){musicPlayback.pause();musicPlayback.removeAttribute('src');resumeMusicWhenVisible=false;musicNeedsLoad=false;return;}backgroundMusicIndex=((index%audioLibrary.music.length)+audioLibrary.music.length)%audioLibrary.music.length;if(document.hidden||(!dailyPlayback.paused&&!dailyPlayback.ended)){resumeMusicWhenVisible=true;musicNeedsLoad=true;musicPlayback.pause();return;}const item=audioLibrary.music[backgroundMusicIndex];try{musicPlayback.src=await getSavedAudioData(item);if(document.hidden||(!dailyPlayback.paused&&!dailyPlayback.ended)){resumeMusicWhenVisible=true;musicNeedsLoad=false;musicPlayback.pause();return;}musicNeedsLoad=false;resumeMusicWhenVisible=false;musicPlayback.volume=0.01;await musicPlayback.play();}catch(error){button.hidden=true;console.warn('A reprodução automática da música foi bloqueada:',error);}}
-  musicPlayback.loop=false;musicPlayback.volume=0.01;musicPlayback.addEventListener('ended',()=>{if(audioLibrary.music.length)void playBackgroundTrack(backgroundMusicIndex+1);else $('#backgroundMusicPlay').hidden=true;});
+  async function playBackgroundTrack(index=0){const button=$('#backgroundMusicPlay');button.hidden=true;if(!audioLibrary.music.length){musicPlayback.pause();musicPlayback.removeAttribute('src');resumeMusicWhenVisible=false;musicNeedsLoad=false;return;}backgroundMusicIndex=((index%audioLibrary.music.length)+audioLibrary.music.length)%audioLibrary.music.length;if(document.hidden||(!dailyPlayback.paused&&!dailyPlayback.ended)){resumeMusicWhenVisible=true;musicNeedsLoad=true;musicPlayback.pause();return;}const item=audioLibrary.music[backgroundMusicIndex];try{musicPlayback.src=await getSavedAudioData(item);if(document.hidden||(!dailyPlayback.paused&&!dailyPlayback.ended)){resumeMusicWhenVisible=true;musicNeedsLoad=false;musicPlayback.pause();return;}musicNeedsLoad=false;resumeMusicWhenVisible=false;if(!prepareBackgroundMusic()){button.hidden=false;return;}await musicPlayback.play();}catch(error){button.hidden=true;console.warn('A reprodução automática da música foi bloqueada:',error);}}
+  musicPlayback.loop=false;musicPlayback.volume=BACKGROUND_MUSIC_LEVEL;musicPlayback.addEventListener('ended',()=>{if(audioLibrary.music.length)void playBackgroundTrack(backgroundMusicIndex+1);else $('#backgroundMusicPlay').hidden=true;});
   async function playDailyVoice(){if(!audioLibrary.voice)return;try{dailyPlayback.src=await getSavedAudioData(audioLibrary.voice);dailyPlayback.volume=1;await dailyPlayback.play();$('#dailyAudioPlay').hidden=true;}catch(error){$('#dailyAudioPlay').hidden=false;console.warn('A reprodução automática do recado foi bloqueada:',error);}}
   dailyPlayback.addEventListener('ended',()=>{if(audioLibrary.music.length)void playBackgroundTrack(backgroundMusicIndex);});
-  function handleMusicPageVisibility(){if(document.hidden){if(!musicPlayback.paused){resumeMusicWhenVisible=true;musicNeedsLoad=false;musicPlayback.pause();}return;}if(!resumeMusicWhenVisible||!audioLibrary.music.length||(!dailyPlayback.paused&&!dailyPlayback.ended))return;if(musicNeedsLoad||!musicPlayback.src||musicPlayback.ended){void playBackgroundTrack(backgroundMusicIndex);return;}resumeMusicWhenVisible=false;musicPlayback.play().catch(error=>{resumeMusicWhenVisible=true;console.warn('Não foi possível retomar a música de fundo:',error);});}
+  function handleMusicPageVisibility(){if(document.hidden){if(!musicPlayback.paused){resumeMusicWhenVisible=true;musicNeedsLoad=false;musicPlayback.pause();}return;}if(!resumeMusicWhenVisible||!audioLibrary.music.length||(!dailyPlayback.paused&&!dailyPlayback.ended))return;if(musicNeedsLoad||!musicPlayback.src||musicPlayback.ended){void playBackgroundTrack(backgroundMusicIndex);return;}resumeMusicWhenVisible=false;if(!prepareBackgroundMusic())return;musicPlayback.play().catch(error=>{resumeMusicWhenVisible=true;console.warn('Não foi possível retomar a música de fundo:',error);});}
   document.addEventListener('visibilitychange',handleMusicPageVisibility);
   window.addEventListener('pagehide',()=>{if(!musicPlayback.paused){resumeMusicWhenVisible=true;musicNeedsLoad=false;musicPlayback.pause();}});
   window.addEventListener('pageshow',handleMusicPageVisibility);
