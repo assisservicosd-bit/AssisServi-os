@@ -371,7 +371,6 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
       toast('Não foi possível confirmar o catálogo na planilha: '+error.message);
       return false;
     }).finally(()=>{catalogSyncBusy--;});
-    dishSyncQueue.then(saved=>document.dispatchEvent(new CustomEvent('owner-catalog-save-result',{detail:{saved:saved===true}})));
     return dishSyncQueue;
   }
   function retryPendingCatalog(){
@@ -395,15 +394,6 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
   async function retryPendingSheetWrites(){if(pendingSheetRetryBusy||navigator.onLine===false||!API_URL)return;const writes=Object.values(readPendingSheetWrites()).filter(item=>item?.endpoint===API_URL);if(!writes.length)return;pendingSheetRetryBusy=true;try{for(const item of writes){if(item.action==='saveBusiness')await syncToSheet({action:'saveBusiness',business});else if(item.action==='saveOwnerInformation'){let information={};try{information=JSON.parse(catalogProjectStorage.getItem('assisOwnerInformation')||'{}');}catch(error){}await syncToSheet({action:'saveOwnerInformation',information:{notes:information.notes||'',email:information.email||'',github:information.github||'',scriptUrl:information.scriptUrl||''}});}}}finally{pendingSheetRetryBusy=false;}}
   window.addEventListener('online',()=>{void retryPendingSheetWrites();});
   async function syncToSheet(payload) {
-    const announce=payload.action==='saveBusiness'||payload.action==='saveOwnerInformation';
-    if(announce)document.dispatchEvent(new CustomEvent('owner-save-progress',{detail:{state:'saving'}}));
-    let saved=false;
-    try{saved=await sendToSheet(payload);return saved;}
-    finally{
-      if(announce)document.dispatchEvent(new CustomEvent('owner-save-progress',{detail:{state:saved?'saved':'failed'}}));
-    }
-  }
-  async function sendToSheet(payload) {
     if(navigator.onLine===false){toast('Conecte-se à internet para salvar alterações.');return false;}
     if(!catalogBackendReady){toast("Apps Script ainda não validado.");return false;}
     if (!API_URL)return false;
@@ -2051,7 +2041,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
   $('#toggleOwnerSecrets').addEventListener('click',event=>{const input=$('#ownerSecrets');const visible=input.type==='text';input.type=visible?'password':'text';event.currentTarget.textContent=visible?'Mostrar senhas':'Ocultar senhas';event.currentTarget.setAttribute('aria-pressed',String(!visible));});
   $('#connectMaintenanceSystem').addEventListener('click',async()=>{const input=$('#maintenanceScriptUrl');const status=$('#maintenanceSystemStatus');const url=input.value.trim();if(!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(url)){status.textContent='Cole a URL publicada do Apps Script, terminada em /exec.';input.focus();return;}if(url===FIXED_API_URL){status.textContent='Essa é a URL do seu sistema principal. Use “Voltar ao meu sistema”.';return;}if(catalogSyncBusy){status.textContent='Aguarde a sincronização atual do seu sistema terminar antes de trocar.';return;}status.textContent='Verificando acesso ao sistema…';try{const response=await fetch(url,{cache:'no-store'});if(!response.ok)throw new Error('O Apps Script não respondeu.');const data=await response.json();if(typeof data.initialized!=='boolean')throw new Error('Essa URL não parece ser um Apps Script compatível com este catálogo.');catalogProjectStorage.setItem(MAINTENANCE_API_KEY,url);location.reload();}catch(error){status.textContent=error.message||'Não foi possível conectar. Confira a URL e a permissão de acesso.';}});
   $('#returnOwnSystem').addEventListener('click',()=>{catalogProjectStorage.removeItem(MAINTENANCE_API_KEY);catalogProjectStorage.setItem('AssisServiçoDigitaisApiUrl',FIXED_API_URL);catalogProjectStorage.removeItem('saborNordesteCatalogPending');location.reload();});
-  $('#informationForm').addEventListener('submit',async event=>{event.preventDefault();const information={notes:$('#ownerNotes').value,email:$('#ownerEmail').value.trim(),github:$('#ownerGithub').value.trim(),scriptUrl:$('#ownerScriptUrl').value.trim(),secrets:$('#ownerSecrets').value};try{catalogProjectStorage.setItem('assisOwnerInformation',JSON.stringify(information));const saved=await syncToSheet({action:'saveOwnerInformation',information:{notes:information.notes,email:information.email,github:information.github,scriptUrl:information.scriptUrl}});if(!saved)return;toast('Informações salvas na planilha.');closeOwnerPanelAfterSave();}catch(error){console.error('Não foi possível salvar as informações privadas:',error);toast('Não foi possível salvar as informações.');}});
+  $('#informationForm').addEventListener('submit',async event=>{event.preventDefault();const information={notes:$('#ownerNotes').value,email:$('#ownerEmail').value.trim(),github:$('#ownerGithub').value.trim(),scriptUrl:$('#ownerScriptUrl').value.trim(),secrets:$('#ownerSecrets').value};try{catalogProjectStorage.setItem('assisOwnerInformation',JSON.stringify(information));const saved=await syncToSheet({action:'saveOwnerInformation',information:{notes:information.notes,email:information.email,github:information.github,scriptUrl:information.scriptUrl}});if(saved)toast('Informações salvas na planilha e neste aparelho. As senhas ficam só neste aparelho.');closeOwnerPanelAfterSave();}catch(error){console.error('Não foi possível salvar as informações privadas:',error);toast('Não foi possível salvar as informações.');}});
   function fillConfigForm(){
     $('#configInstagram').value=business.socialLinks?.instagram||'';
     $('#configFacebook').value=business.socialLinks?.facebook||'';
@@ -2305,7 +2295,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     finally{dishTextCorrectionInProgress=false;}
   },true);
   let dishSaveInProgress=false;
-  $('#dishForm').addEventListener('submit',async event=>{event.preventDefault();if(dishSaveInProgress)return;const id=$('#dishId').value;const existing=dishes.find(dish=>dish.id===id);const name=$('#dishName').value.trim();const ingredients=$('#dishIngredients').value.trim();if(existing&&(name!==existing.name||ingredients!==existing.ingredients)){const password=window.prompt('Digite a senha da área restrita para alterar o nome ou as especificações.');if(password===null){document.dispatchEvent(new CustomEvent('owner-catalog-save-result',{detail:{saved:false}}));return;}if(password!==ownerPassword){showDishNotice('Senha incorreta. O nome e as especificações não foram alterados.');document.dispatchEvent(new CustomEvent('owner-catalog-save-result',{detail:{saved:false}}));return;}}dishSaveInProgress=true;const form=$('#dishForm'),button=$('#saveDish'),previousLabel=button.innerHTML;let completed=false;form.inert=true;button.disabled=true;button.textContent='Salvando...';showDishNotice('Processando fotos e salvando o produto...','progress');try{let images=dishImages(existing||{}).filter((_,index)=>!removedDishPhotoIndexes.has(index));try{const files=selectedDishPhotos;if(files.length+images.length>5){showDishNotice(`Este produto aceita até 5 fotos. Já existem ${images.length}; remova algumas ou escolha menos fotos.`);return;}for(const file of files){if(file.size>30*1024*1024){showDishNotice('Cada foto deve ter até 30 MB.');return;}}for(const file of files)images.push(await compactImage(file));}catch(error){console.error('Não foi possível carregar as fotos:',error);showDishNotice('Não foi possível carregar as fotos.');return;}const image=images[0]||PHOTO('photo-1547592180-85f173990554');const selectedCategory=$('#dishCategory').value;let affiliateUrl=isAffiliateCategory(selectedCategory)?'':(existing?affiliateUrlOf(existing):'');if(isAffiliateCategory(selectedCategory)&&$('#dishAffiliateUrl').value.trim()){try{const parsed=new URL($('#dishAffiliateUrl').value.trim());if(!['http:','https:'].includes(parsed.protocol))throw new Error('URL inválida');affiliateUrl=parsed.href;}catch(error){showDishNotice('Informe um link de afiliado válido começando com http:// ou https://.');$('#dishAffiliateUrl').focus();return;}}const specialCategory=isSpecialCategory(selectedCategory);const specialStart=specialCategory?getSplitDateTime('dishSpecialStart'):'';const specialEnd=specialCategory?getSplitDateTime('dishSpecialEnd'):'';const specialSchedule=specialStart&&specialEnd?{start:specialStart,end:specialEnd}:undefined;const dish={id:id||`dish-${Date.now()}`,code:existing?.code||generateDishCode(selectedCategory),name,category:selectedCategory,price:parseCatalogPrice($('#dishPrice').value),description:$('#dishDescription').value.trim(),ingredients,image,images,affiliateUrl,featured:Boolean(document.querySelector('#dishFeatured').checked),hidden:Boolean(document.querySelector('#dishHidden').checked),outOfStock:Boolean(existing?.outOfStock),...(specialSchedule?{specialSchedule}:{})};const previousDishes=dishes;if(existing)rememberRemovedPhotos(existing,dish);dishes=existing?dishes.map(item=>item.id===id?dish:item):[...dishes,dish];try{await save();}catch(error){dishes=previousDishes;console.error('Não foi possível salvar a vitrine:',error);showDishNotice('Não foi possível gravar no armazenamento do navegador. Verifique o espaço disponível no aparelho.');return;}const cloudSynced=await dishSyncQueue;completed=true;if(existing&&dishEditDialog.open){dishEditDialog.close();}else{closeOwnerPanelAfterSave();}resetDishForm();updateAffiliateField();render();renderAdmin();if(cloudSynced){toast(lastPhotoCleanupPending?'Produto salvo. A exclusão de algumas fotos está pendente no Drive.':existing?'Produto atualizado!':'Produto adicionado à vitrine!');}else{showDishNotice('Não foi possível confirmar o produto no Drive. Verifique a conexão e tente novamente.');}}catch(error){console.error('Falha ao salvar produto:',error);showDishNotice('Não foi possível concluir o salvamento. Tente novamente.');}finally{dishSaveInProgress=false;form.inert=false;button.disabled=false;if(!completed)button.innerHTML=previousLabel;}});
+  $('#dishForm').addEventListener('submit',async event=>{event.preventDefault();if(dishSaveInProgress)return;const id=$('#dishId').value;const existing=dishes.find(dish=>dish.id===id);const name=$('#dishName').value.trim();const ingredients=$('#dishIngredients').value.trim();if(existing&&(name!==existing.name||ingredients!==existing.ingredients)){const password=window.prompt('Digite a senha da área restrita para alterar o nome ou as especificações.');if(password===null)return;if(password!==ownerPassword){showDishNotice('Senha incorreta. O nome e as especificações não foram alterados.');return;}}dishSaveInProgress=true;const form=$('#dishForm'),button=$('#saveDish'),previousLabel=button.innerHTML;let completed=false;form.inert=true;button.disabled=true;button.textContent='Salvando...';showDishNotice('Processando fotos e salvando o produto...','progress');try{let images=dishImages(existing||{}).filter((_,index)=>!removedDishPhotoIndexes.has(index));try{const files=selectedDishPhotos;if(files.length+images.length>5){showDishNotice(`Este produto aceita até 5 fotos. Já existem ${images.length}; remova algumas ou escolha menos fotos.`);return;}for(const file of files){if(file.size>30*1024*1024){showDishNotice('Cada foto deve ter até 30 MB.');return;}}for(const file of files)images.push(await compactImage(file));}catch(error){console.error('Não foi possível carregar as fotos:',error);showDishNotice('Não foi possível carregar as fotos.');return;}const image=images[0]||PHOTO('photo-1547592180-85f173990554');const selectedCategory=$('#dishCategory').value;let affiliateUrl=isAffiliateCategory(selectedCategory)?'':(existing?affiliateUrlOf(existing):'');if(isAffiliateCategory(selectedCategory)&&$('#dishAffiliateUrl').value.trim()){try{const parsed=new URL($('#dishAffiliateUrl').value.trim());if(!['http:','https:'].includes(parsed.protocol))throw new Error('URL inválida');affiliateUrl=parsed.href;}catch(error){showDishNotice('Informe um link de afiliado válido começando com http:// ou https://.');$('#dishAffiliateUrl').focus();return;}}const specialCategory=isSpecialCategory(selectedCategory);const specialStart=specialCategory?getSplitDateTime('dishSpecialStart'):'';const specialEnd=specialCategory?getSplitDateTime('dishSpecialEnd'):'';const specialSchedule=specialStart&&specialEnd?{start:specialStart,end:specialEnd}:undefined;const dish={id:id||`dish-${Date.now()}`,code:existing?.code||generateDishCode(selectedCategory),name,category:selectedCategory,price:parseCatalogPrice($('#dishPrice').value),description:$('#dishDescription').value.trim(),ingredients,image,images,affiliateUrl,featured:Boolean(document.querySelector('#dishFeatured').checked),hidden:Boolean(document.querySelector('#dishHidden').checked),outOfStock:Boolean(existing?.outOfStock),...(specialSchedule?{specialSchedule}:{})};const previousDishes=dishes;if(existing)rememberRemovedPhotos(existing,dish);dishes=existing?dishes.map(item=>item.id===id?dish:item):[...dishes,dish];try{await save();}catch(error){dishes=previousDishes;console.error('Não foi possível salvar a vitrine:',error);showDishNotice('Não foi possível gravar no armazenamento do navegador. Verifique o espaço disponível no aparelho.');return;}const cloudSynced=await dishSyncQueue;completed=true;if(existing&&dishEditDialog.open){dishEditDialog.close();}else{closeOwnerPanelAfterSave();}resetDishForm();updateAffiliateField();render();renderAdmin();if(cloudSynced){toast(lastPhotoCleanupPending?'Produto salvo. A exclusão de algumas fotos está pendente no Drive.':existing?'Produto atualizado!':'Produto adicionado à vitrine!');}else{showDishNotice('Não foi possível confirmar o produto no Drive. Verifique a conexão e tente novamente.');}}catch(error){console.error('Falha ao salvar produto:',error);showDishNotice('Não foi possível concluir o salvamento. Tente novamente.');}finally{dishSaveInProgress=false;form.inert=false;button.disabled=false;if(!completed)button.innerHTML=previousLabel;}});
   customCategories.forEach(name=>{if(![...$('#dishCategory').options].some(option=>option.value===name))$('#dishCategory').add(new Option(name,name));});
   const dishSchedule=document.createElement('div');dishSchedule.id='dishSpecialSchedule';dishSchedule.className='dish-special-schedule wide';dishSchedule.hidden=true;dishSchedule.innerHTML='<p>O período é opcional. Se informar início e fim, o item ficará indisponível fora desse intervalo.</p><fieldset class="schedule-point"><legend>Disponível a partir de</legend><label>Data<input id="dishSpecialStartDate" type="date"></label><label>Hora<input id="dishSpecialStartTime" type="time"></label></fieldset><fieldset class="schedule-point"><legend>Disponível até</legend><label>Data<input id="dishSpecialEndDate" type="date"></label><label>Hora<input id="dishSpecialEndTime" type="time"></label></fieldset>';$('#dishCategory').closest('label').after(dishSchedule);
   $('#dishForm').addEventListener('submit',event=>{if(!isSpecialCategory($('#dishCategory').value))return;const start=getSplitDateTime('dishSpecialStart'),end=getSplitDateTime('dishSpecialEnd');if(!start&&!end)return;if(!start||!end||new Date(end)<=new Date(start)){event.preventDefault();event.stopImmediatePropagation();toast('Preencha o início e o fim do período, com o fim depois do início.');}},true);
@@ -2536,7 +2526,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
   $('#adminList').addEventListener('click',async event=>{const stock=event.target.closest('[data-stock]');const edit=event.target.closest('[data-edit]');const remove=event.target.closest('[data-delete]');if(stock){const dish=dishes.find(item=>item.id===stock.dataset.stock);if(!dish)return;const password=window.prompt(`Digite a senha da área restrita para ${dish.outOfStock?'marcar como disponível':'marcar como em falta'} “${dish.name}”.`);if(password===null)return;if(!await verifyOwnerPassword(password)){toast('Senha incorreta. O estoque não foi alterado.');return;}dish.outOfStock=!dish.outOfStock;try{await save();render();renderAdmin();toast(dish.outOfStock?'Produto marcado como em falta.':'Produto marcado como disponível.');}catch(error){dish.outOfStock=!dish.outOfStock;console.error('Não foi possível salvar o estoque:',error);toast('Não foi possível salvar a alteração.');}return;}if(edit){openDishEditor(edit.dataset.edit);}if(remove){const dish=dishes.find(item=>item.id===remove.dataset.delete);if(dish&&confirm(`Excluir “${dish.name}” do cardápio?`)){const password=await requestPassword('Digite a senha da área restrita para excluir este produto.');if(password===null)return;const previousDishes=dishes;rememberRemovedPhotos(dish,null);dishes=dishes.filter(item=>item.id!==dish.id);try{await save();const synced=await dishSyncQueue;render();renderAdmin();toast(!synced?'Produto removido neste aparelho. Sincronização com o Drive pendente.':lastPhotoCleanupPending?'Produto removido. Algumas fotos ainda aguardam a lixeira do Drive.':'Produto removido e catálogo sincronizado.');}catch(error){dishes=previousDishes;console.error(error);toast('Não foi possível remover o produto.');}}}});
   $('#editBusinessName').required = false;
   $('#editTagline').required = false;
-  $('#hoursForm').addEventListener('submit',async event=>{event.preventDefault();business.weeklyHours={};document.querySelectorAll('#weeklyHours [data-day]').forEach(row=>{business.weeklyHours[row.dataset.day]={closed:row.querySelector('[data-closed]').checked,openTime:row.querySelector('[data-open]').value,closeTime:row.querySelector('[data-close-time]').value};});try{catalogProjectStorage.setItem('saborNordesteBusiness',JSON.stringify(business));renderBusinessHours();if(!await syncToSheet({action:'saveBusiness',business}))return;toast('Horário salvo na planilha.');closeOwnerPanelAfterSave();}catch(error){console.error('Não foi possível salvar o horário:',error);toast('Não foi possível salvar o horário.');}});
+  $('#hoursForm').addEventListener('submit',async event=>{event.preventDefault();business.weeklyHours={};document.querySelectorAll('#weeklyHours [data-day]').forEach(row=>{business.weeklyHours[row.dataset.day]={closed:row.querySelector('[data-closed]').checked,openTime:row.querySelector('[data-open]').value,closeTime:row.querySelector('[data-close-time]').value};});try{catalogProjectStorage.setItem('saborNordesteBusiness',JSON.stringify(business));renderBusinessHours();toast('Horário salvo!');await syncToSheet({action:'saveBusiness',business});closeOwnerPanelAfterSave();}catch(error){console.error('Não foi possível salvar o horário:',error);toast('Não foi possível salvar o horário.');}});
   $('#identityForm').addEventListener('submit', async event => {
     event.preventDefault();
     const whatsapp = $('#editWhatsapp').value.trim();
@@ -2630,21 +2620,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     $('#heroPositionX').value='50';$('#heroPosition').value='50';$('#heroZoom').value='100';
     updateVisualPreview();updateHeroEditPreview();
   });
-  $('#passwordForm').addEventListener('submit',async event=>{
-    event.preventDefault();
-    const error=$('#passwordError'),current=$('#currentPassword').value,next=$('#newPassword').value;
-    const resultNotice=saved=>document.dispatchEvent(new CustomEvent('owner-password-save-result',{detail:{saved}}));
-    error.textContent='';
-    if(!navigator.onLine){error.textContent='Conecte-se à internet para alterar a senha.';resultNotice(false);return;}
-    if(next.length<4||next.length>128){error.textContent='A nova senha precisa ter entre 4 e 128 caracteres.';resultNotice(false);return;}
-    if(next!==$('#confirmPassword').value){error.textContent='As senhas novas não conferem.';resultNotice(false);return;}
-    try{
-      const result=await ownerPasswordRequest('changeOwnerPassword',current,next);
-      if(result.valid!==true)throw new Error('Senha atual incorreta.');
-      ownerPassword=next;event.target.reset();resultNotice(true);
-      toast('Senha alterada com sucesso.');closeOwnerPanelAfterSave();
-    }catch(err){error.textContent=err.message||'Não foi possível alterar a senha.';resultNotice(false);}
-  });
+  $('#passwordForm').addEventListener('submit',async event=>{event.preventDefault();if(!navigator.onLine){toast('Você está sem internet. Conecte-se para alterar a senha.');return;}const error=$('#passwordError'),current=$('#currentPassword').value,next=$('#newPassword').value;error.textContent='';if(next.length<4||next.length>128){error.textContent='A nova senha precisa ter entre 4 e 128 caracteres.';return;}if(next!==$('#confirmPassword').value){error.textContent='As senhas novas não conferem.';return;}try{const result=await ownerPasswordRequest('changeOwnerPassword',current,next);if(result.valid!==true)throw new Error('Senha atual incorreta.');ownerPassword=next;event.target.reset();toast('Senha alterada com sucesso em todos os dispositivos!');closeOwnerPanelAfterSave();}catch(err){console.error('Falha ao alterar a senha remota:',err);error.textContent=err.message||'Não foi possível alterar a senha. Confira a conexão e tente novamente.';}});
   function renderCart(){const count=cart.reduce((sum,item)=>sum+item.quantity,0);$('#cartCount').textContent=count;$('#cartItems').innerHTML=cart.length?cart.map(item=>`<div class="cart-row"><div class="cart-row-copy"><b>${esc(item.name)}</b><small>${money(item.price)} cada${item.preference?`<br>Preferência: ${esc(item.preference)}`:''}</small></div><div class="quantity-control"><button type="button" data-cart-minus="${esc(item.id)}">−</button><span>${item.quantity}</span><button type="button" data-cart-plus="${esc(item.id)}">＋</button></div><strong>${money(item.price*item.quantity)}</strong></div>`).join(''):'<div class="cart-empty">Sua lista está vazia. Selecione produtos ou serviços da vitrine.</div>';const subtotal=cart.reduce((sum,item)=>sum+item.price*item.quantity,0);const isDelivery=$('#orderMode').value==='delivery';const hasDeliveryFee=business.deliveryFee!==null&&business.deliveryFee!==''&&Number.isFinite(Number(business.deliveryFee));const offersDelivery=!hasDeliveryFee||Number(business.deliveryFee)>0;$('#orderModeLabel').hidden=!offersDelivery;if(!offersDelivery)$('#orderMode').value='pickup';const fee=isDelivery&&hasDeliveryFee?Number(business.deliveryFee):0;const total=subtotal+fee;$('#deliveryRow').hidden=!isDelivery||!offersDelivery;$('#cartSubtotal').textContent=money(subtotal);$('#cartDelivery').textContent=hasDeliveryFee?money(fee):'A combinar';$('#cartTotal').textContent=money(total);const phone=String(business.whatsapp||'').replace(/\D/g,'');const checkout=$('#checkoutWhatsapp');checkout.hidden=cart.length===0||phone.length<10;$('#cartHint').textContent=cart.length&&!checkout.hidden?'Confira os itens, a modalidade e o total e envie sua solicitação pelo WhatsApp.':cart.length?'Cadastre o WhatsApp da loja nas configurações para receber solicitações.':'';if(!checkout.hidden){const number=phone.startsWith('55')?phone:`55${phone}`;const lines=cart.map(item=>`${item.quantity}x ${item.name} · Código ${item.code} — ${money(item.price*item.quantity)}${item.preference?`\n   Preferência: ${item.preference}`:''}`).join('\n');const mode=isDelivery&&offersDelivery?'Receber no endereço':'Retirar no Local';const orderHeader=`${normalizeOrderMessage(business.orderMessage)} (${mode}):`;checkout.href=`https://wa.me/${number}?text=${encodeURIComponent(`${orderHeader}\n${lines}\nSubtotal: ${money(subtotal)}\n${isDelivery&&offersDelivery?`Entrega: ${hasDeliveryFee?money(fee):'A combinar'}\n`:''}Total: ${money(total)}`)}`;}}
   $('#orderMode').addEventListener('change',renderCart);
   $('#checkoutWhatsapp').addEventListener('click',()=>{cart=[];renderCart();});
@@ -3299,80 +3275,6 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     finally{columnsSave.disabled=false;}
   });
   columnsInput.addEventListener('change',()=>{visualSettings.cardColumns=Number(columnsInput.value);updateVisualPreview();});
-  // Salvar sempre a seção aberta, com o botão visível durante a rolagem.
-  const floatingSave=document.createElement('div');
-  floatingSave.className='owner-floating-save';
-  floatingSave.innerHTML='<span class="owner-floating-status" role="status" aria-live="polite"></span><button type="button" aria-label="Salvar seção aberta" title="Salvar seção aberta"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h12l4 4v14H3V3h2zm2 2v6h10V5H7zm1 10v4h8v-4H8z" fill="currentColor"/></svg><span>Salvar</span></button>';
-  adminDialog.append(floatingSave);
-  const floatingButton=floatingSave.querySelector('button');
-  const floatingStatus=floatingSave.querySelector('[role="status"]');
-  let floatingPending='',floatingTimer,floatingMessageTimer;
-  function floatingSaveTarget(){
-    const panel=[...adminDialog.querySelectorAll('.admin-panel')].find(item=>!item.hidden&&item.getClientRects().length);
-    if(!panel)return null;
-    if(panel.id==='panel-config'){
-      if(!configViews.information.hidden)return {form:$('#informationForm'),kind:'business'};
-      return {form:$('#configForm'),kind:'business'};
-    }
-    if(panel.id==='panel-identity'){
-      if(!identitySocialPanel.hidden)return {form:$('#identitySocialForm'),kind:'business'};
-      if(!$('#identityForm').hidden)return {form:$('#identityForm'),kind:'business'};
-      return null;
-    }
-    if(panel.id==='panel-hours')return {form:$('#hoursForm'),kind:'business'};
-    if(panel.id==='panel-dishes')return {form:$('#dishForm'),kind:'catalog'};
-    if(panel.id==='panel-security')return {form:$('#passwordForm'),kind:'password'};
-    return null;
-  }
-  function placeFloatingSave(){
-    if(!adminDialog.open)return;
-    const rect=adminDialog.getBoundingClientRect();
-    floatingSave.style.right=Math.max(12,window.innerWidth-rect.right+20)+'px';
-    floatingSave.style.bottom=Math.max(12,window.innerHeight-rect.bottom+20)+'px';
-    const target=floatingSaveTarget();
-    floatingButton.disabled=Boolean(floatingPending)||!target;
-    floatingButton.title=target?'Salvar seção aberta':'Use a ação de salvar disponível nesta seção';
-  }
-  function floatingResult(saved){
-    clearTimeout(floatingTimer);clearTimeout(floatingMessageTimer);
-    floatingPending='';
-    floatingStatus.textContent=saved?'Salvo na planilha.':'Não foi possível confirmar o salvamento. Tente novamente.';
-    placeFloatingSave();
-    floatingMessageTimer=setTimeout(()=>{floatingStatus.textContent='';},6000);
-  }
-  floatingButton.addEventListener('click',()=>{
-    const target=floatingSaveTarget();
-    if(!target?.form||floatingPending)return;
-    const form=target.form;
-    if(!form.noValidate&&!form.reportValidity())return;
-    floatingPending=target.kind;
-    floatingStatus.textContent='Salvando…';
-    placeFloatingSave();
-    clearTimeout(floatingTimer);
-    floatingTimer=setTimeout(()=>floatingResult(false),180000);
-    form.requestSubmit();
-  });
-  document.addEventListener('owner-save-progress',event=>{
-    if(floatingPending==='business'&&event.detail.state!=='saving')floatingResult(event.detail.state==='saved');
-  });
-  document.addEventListener('owner-catalog-save-result',event=>{
-    if(floatingPending==='catalog')floatingResult(event.detail.saved);
-  });
-  document.addEventListener('owner-password-save-result',event=>{
-    if(floatingPending==='password')floatingResult(event.detail.saved);
-  });
-  adminDialog.addEventListener('close',()=>{
-    clearTimeout(floatingTimer);clearTimeout(floatingMessageTimer);
-    floatingPending='';floatingStatus.textContent='';
-  });
-  adminDialog.addEventListener('click',()=>requestAnimationFrame(placeFloatingSave));
-  adminDialog.addEventListener('scroll',placeFloatingSave,{passive:true});
-  window.addEventListener('resize',placeFloatingSave);
-  new MutationObserver(()=>{if(adminDialog.open)requestAnimationFrame(placeFloatingSave);})
-    .observe(adminDialog,{attributes:true,attributeFilter:['open']});
-  document.addEventListener('invalid',event=>{
-    if(floatingPending&&adminDialog.contains(event.target))floatingResult(false);
-  },true);
   brandAppearanceFields.append(brandActions);
   configViews.brand.append(brandAppearance);
   $('#configPageColor').addEventListener('input',()=>{
