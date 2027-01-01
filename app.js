@@ -46,6 +46,8 @@ const catalogProjectStorage = {
 const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUrl);
 (() => {
   'use strict';
+  const isOwnerMobilePreview=window.self!==window.top&&new URLSearchParams(location.search).get("ownerPreview")==="mobile";
+  let ownerPreviewDraft=null, ownerLiveState=null, renderingOwnerLiveState=false, ownerLiveDraft={business:{}}, ownerLiveTimer;
   const DEFAULT_MAP_IMAGE='data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Cpath fill=%22%23a83220%22 d=%22M32 4a21 21 0 0 0-21 21c0 16 21 35 21 35s21-19 21-35A21 21 0 0 0 32 4Zm0 29a8 8 0 1 1 0-16 8 8 0 0 1 0 16Z%22/%3E%3C/svg%3E';
   const resolveMapImage=source=>!source||source==='mapa.png'?DEFAULT_MAP_IMAGE:source;
   // Para transferir o backend para outra conta, atualize esta URL e publique o site.
@@ -329,7 +331,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
   }
   installAppSide.addEventListener('click',openInstallAction);
   $('#installHelpClose').addEventListener('click', () => installHelpDialog.close());
-  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+  if (!isOwnerMobilePreview && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
     (() => {
       const hadController=Boolean(navigator.serviceWorker.controller);
       let updateReloadPending=false;
@@ -415,7 +417,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
       if(revision===dishRevision){
         await writeCatalog(data.dishes);
         if(revision===dishRevision){
-          dishes=data.dishes;markCatalogPending(false);render();
+          dishes=data.dishes;markCatalogPending(false);render();notifyOwnerMobilePreview();
           if($('#adminDialog').open)renderAdmin();
         }
       }
@@ -522,7 +524,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
         const response=await fetch(statusUrl.href,{cache:'no-store'});
         if(!response.ok)throw new Error('Não foi possível confirmar a gravação na planilha.');
         const status=await response.json();
-        if(status.status==='ok'){clearSheetWritePending(payload.action,endpoint,revision);return true;}
+        if(status.status==='ok'){clearSheetWritePending(payload.action,endpoint,revision);notifyOwnerMobilePreview();return true;}
         if(status.status==='error'||status.status==='invalid')throw new Error(status.message||'Falha ao gravar na planilha.');
         await new Promise(resolve=>setTimeout(resolve,500));
       }
@@ -799,6 +801,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     if(!mapUrl&&hasCoords)mapUrl='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(lat+','+lng);
     mapLink.hidden=true;
     mapLink.href=mapUrl||'https://www.google.com/maps';
+    const desktopAddressLink=$('#desktopAddressLink');if(desktopAddressLink)desktopAddressLink.href=mapLink.href;
     const mapImage=resolveMapImage(business.mapImage);
     if(mapImage.startsWith('drive:'))setDishImage($('#footerMapImage'),mapImage);else $('#footerMapImage').src=mapImage;
     const deliveryImage=$('#deliveryImage');
@@ -846,6 +849,8 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
       </article>`;
     }).join(''):`<div class="empty-state"><b>${query?'Nenhum resultado encontrado':'Novidades em breve'}</b>${query?'Tente buscar outro produto ou serviço.':'Ainda não há itens nesta categoria.'}</div>`;
     fitThemedCards();
+    if(isOwnerMobilePreview && ownerLiveState && !renderingOwnerLiveState) queueMicrotask(renderOwnerLiveState);
+    else applyOwnerPreviewDraft();
     if($('#adminDialog').open&&$('#panel-affiliates')?.closest('.dish-admin-view')?.hidden===false)renderAffiliateAdmin();
     dishSlideTimer=setInterval(()=>{for(const dish of filtered){const images=dishImages(dish);if(images.length<2)continue;const card=document.querySelector(`#foodGrid [data-food="${CSS.escape(dish.id)}"]`);const photo=card?.querySelector('.food-photo');if(!photo)continue;const next=(Number(card.dataset.slideIndex||0)+1)%images.length;card.dataset.slideIndex=String(next);setDishImage(photo,images[next]);}},3500);
   }
@@ -863,7 +868,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     if(hasImage&&photo.getAttribute('src')!==source)photo.src=source;
     photo.style.objectPosition=`${x}% ${y}%`;
     photo.style.transform=`scale(${Math.max(1,Math.min(200,zoom))/100})`;
-    photo.style.objectFit=business.heroFit==='fill'?'fill':'cover';
+    photo.style.objectFit='cover';
     const transparency=Math.min(100,Math.max(0,Number(heroTransparencyPreview??business.heroTransparency)||0));
     photo.style.opacity=String((100-transparency)/100);
     const background=$('#heroBackgroundPhoto');
@@ -1115,7 +1120,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
   readDescriptionButton.addEventListener('click',startDescriptionSpeech);
   $('#foodDialog').addEventListener('close',()=>{clearInterval(detailSlideTimer);detailSlideTimer=0;stopDescriptionSpeech();});
   function showDish(id){
-    const dish=dishes.find(item=>item.id===id);
+    const dish=(isOwnerMobilePreview?ownerLiveState?.dishes?.find(item=>item.id===id):null)||dishes.find(item=>item.id===id);
     if(!dish)return;
     stopDescriptionSpeech();
     detailImages=dishImages(dish);
@@ -1326,7 +1331,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     adminRecognition.addEventListener('end',()=>{adminVoiceButton.classList.remove('listening');adminVoiceButton.setAttribute('aria-label','Buscar produto por voz');adminVoiceButton.title='Buscar por voz';});
     adminVoiceButton.addEventListener('click',()=>{if(adminVoiceButton.classList.contains('listening'))adminRecognition.stop();else{try{adminRecognition.start();}catch(error){if(error.name!=='InvalidStateError')throw error;}}});
   }else{adminVoiceButton.addEventListener('click',()=>{adminVoiceStatus.hidden=false;adminVoiceStatus.textContent='A busca por voz não é compatível com este navegador. Você pode digitar sua busca.';});}
-  function openAdmin(){renderAdmin();$('#adminDialog').showModal();void migrateLegacyCatalogPhotos();}
+  function openAdmin(){if(isOwnerMobilePreview)ownerPreviewDraft=null;renderAdmin();$('#adminDialog').showModal();startOwnerMobilePreview();void migrateLegacyCatalogPhotos();}
   const adminDialog = $('#adminDialog');
   const dishFormNode=$('#dishForm'),dishFormHome=document.createElement('div');dishFormHome.className='dish-form-home';dishFormNode.before(dishFormHome);
   const dishEditDialog=document.createElement('dialog');dishEditDialog.id='dishEditDialog';dishEditDialog.className='dialog dish-edit-dialog';dishEditDialog.innerHTML='<button type="button" class="close-button" data-close-dish-editor aria-label="Fechar">×</button><div class="dialog-body"><span class="eyebrow dark">PRODUTOS CADASTRADOS</span><h2>Editar produto ou serviço</h2><p id="dishEditLockHint" class="dish-edit-lock-hint">Os campos estão protegidos contra alterações acidentais.</p><button id="unlockDishEdit" class="list-unlock-button" type="button" aria-pressed="false">Desproteger alterações</button></div>';
@@ -1611,9 +1616,9 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
   function renderSpecialHours(){const items=business.specialHours||[];$('#specialHoursList').innerHTML=items.length?items.slice().sort((a,b)=>a.date.localeCompare(b.date)).map(item=>`<div class="special-hour-row"><span><b>${new Date(`${item.date}T12:00:00`).toLocaleDateString('pt-BR')}</b><small>${item.closed?'Fechado':`${item.openTime} às ${item.closeTime}`}</small></span><button type="button" data-remove-special="${esc(item.date)}" aria-label="Remover horário especial">Remover</button></div>`).join(''):'<p class="special-hours-empty">Nenhuma data especial cadastrada.</p>';}
   $('#addSpecialHours').addEventListener('click',async()=>{const date=$('#specialDate').value;const openTime=$('#specialOpen').value;const closeTime=$('#specialClose').value;if(!date){toast('Escolha a data especial.');return;}if(!openTime||!closeTime){toast('Informe os horários de abertura e fechamento.');return;}business.specialHours=business.specialHours||[];business.specialHours=business.specialHours.filter(item=>item.date!==date);business.specialHours.push({date,openTime,closeTime,closed:false});$('#specialDate').value='';$('#specialOpen').value='';$('#specialClose').value='';renderSpecialHours();catalogProjectStorage.setItem('saborNordesteBusiness',JSON.stringify(business));await syncToSheet({action:'saveBusiness',business});closeOwnerPanelAfterSave();});
   $('#specialHoursList').addEventListener('click',async event=>{const button=event.target.closest('[data-remove-special]');if(!button)return;business.specialHours=(business.specialHours||[]).filter(item=>item.date!==button.dataset.removeSpecial);renderSpecialHours();catalogProjectStorage.setItem('saborNordesteBusiness',JSON.stringify(business));if(await syncToSheet({action:'saveBusiness',business}))toast('Data especial removida.');});
-  const heroPositionControl=document.createElement('div');heroPositionControl.className='hero-position-control wide';heroPositionControl.innerHTML='Mover imagem principal<div class="hero-crop-control"><input id="heroPositionX" type="hidden" value="50"><input id="heroPosition" type="hidden" value="50"><div class="hero-image-adjust-row"><button type="button" class="hero-auto-fit" data-hero-fit aria-label="Ajustar imagem automaticamente ao topo" title="Ajustar automaticamente ao tamanho do topo">Ajustar<br>automático</button><button type="button" class="hero-auto-fit" data-hero-stretch aria-label="Esticar imagem para preencher o topo" title="Esticar imagem até preencher o topo">Esticar<br>imagem</button><div class="hero-zoom-buttons" role="group" aria-label="Ajustar tamanho da imagem"><button type="button" data-hero-zoom="-10" aria-label="Diminuir imagem">−</button><button type="button" data-hero-zoom="10" aria-label="Aumentar imagem">+</button></div></div><label class="hero-zoom-control">Aproximar / afastar<input id="heroZoom" type="range" min="1" max="200" step="1" value="100"></label><small id="heroPositionValue">Centro · zoom 100%</small></div>';
+  const heroPositionControl=document.createElement('div');heroPositionControl.className='hero-position-control wide';heroPositionControl.innerHTML='Mover imagem principal<div class="hero-crop-control"><input id="heroPositionX" type="hidden" value="50"><input id="heroPosition" type="hidden" value="50"><div class="hero-image-adjust-row"><button type="button" class="hero-auto-fit" data-hero-fit aria-label="Ajustar imagem automaticamente ao topo" title="Ajustar automaticamente ao tamanho do topo">Ajustar<br>automático</button><button type="button" class="hero-auto-fit" data-hero-stretch aria-label="Preencher o topo sem distorcer" title="Preencher o topo sem distorcer">Preencher<br>imagem</button><div class="hero-zoom-buttons" role="group" aria-label="Ajustar tamanho da imagem"><button type="button" data-hero-zoom="-10" aria-label="Diminuir imagem">−</button><button type="button" data-hero-zoom="10" aria-label="Aumentar imagem">+</button></div></div><label class="hero-zoom-control">Aproximar / afastar<input id="heroZoom" type="range" min="1" max="200" step="1" value="100"></label><small id="heroPositionValue">Centro · zoom 100%</small></div>';
   $('#editHeroImage').closest('label').after(heroPositionControl);
-  let heroImageDraft='';
+  let heroImageDraft='', heroImageRemovedDraft=false;
   let deliveryImageDraft='';
   let mapImageDraft='';
   function fillMapSettings(){
@@ -1697,7 +1702,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     if(source&&image.getAttribute('src')!==source)image.src=source;
     image.style.objectPosition=`${Number($('#heroPositionX').value)}% ${Number($('#heroPosition').value)}%`;
     image.style.transform=`scale(${Math.max(1,Math.min(200,Number($('#heroZoom').value)))/100})`;
-    image.style.objectFit=business.heroFit==='fill'?'fill':'cover';
+    image.style.objectFit='cover';
     image.style.opacity=String((100-Number($('#heroTransparency').value||0))/100);
     const previewBackground=$('#heroEditBackgroundImage');
     const backgroundSource=business.heroBackgroundImage||'';
@@ -1728,6 +1733,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
       element.style.webkitTextStroke=borderWidth?`${borderWidth}px ${textBorder}`:'0 transparent';
       element.style.paintOrder='stroke fill';
     });
+    updateOwnerMobileHeroPreview();
   }
   const heroPreviewFrame=heroEditPreview.querySelector('.hero-edit-preview-frame');
   const editBackgroundLayer=document.createElement('img');editBackgroundLayer.id='heroEditBackgroundImage';editBackgroundLayer.className='hero-edit-background';editBackgroundLayer.alt='';editBackgroundLayer.hidden=true;heroPreviewFrame.insertBefore(editBackgroundLayer,heroPreviewFrame.firstChild);
@@ -1749,11 +1755,12 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
   heroPreviewFrame.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();$('#editHeroImage').click();}});
   let heroPreviewTapTimer=0;
   heroPreviewFrame.addEventListener('pointerup',event=>{if(event.pointerType==='mouse')return;if(heroPreviewTapTimer){clearTimeout(heroPreviewTapTimer);heroPreviewTapTimer=0;$('#editHeroImage').click();}else heroPreviewTapTimer=setTimeout(()=>{heroPreviewTapTimer=0;},360);});
-  heroPositionControl.querySelector('[data-hero-stretch]').addEventListener('click',()=>{business.heroFit='fill';updateHeroEditPreview();heroImageEditPending=true;toast('Imagem esticada para preencher o topo.');});
+  heroPositionControl.querySelector('[data-hero-stretch]').addEventListener('click',()=>{business.heroFit='cover';updateHeroEditPreview();heroImageEditPending=true;toast('Imagem ajustada sem distorção.');});
   $('#editHeroImage').addEventListener('change',async event=>{
     const file=event.target.files[0];
     heroImageDraft='';
     if(!file)return;
+    heroImageRemovedDraft=false;
     if(file.size>8*1024*1024){event.target.value='';toast('A imagem deve ter até 8 MB.');return;}
     heroImageEditPending=true;
     try{
@@ -2223,7 +2230,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
   visualPanel.querySelector('#visualBackgroundImage').closest('label').insertAdjacentHTML('beforebegin','<label>Fonte dos títulos<select id="visualHeadingFont"><option value="Georgia">Georgia (clássica)</option><option value="Arial">Arial (simples)</option><option value="Trebuchet MS">Trebuchet (moderna)</option><option value="Times New Roman">Times New Roman (elegante)</option></select></label><label>Fonte dos textos<select id="visualBodyFont"><option value="Arial">Arial (simples)</option><option value="Georgia">Georgia (clássica)</option><option value="Trebuchet MS">Trebuchet (moderna)</option><option value="Verdana">Verdana (ampla)</option></select></label><label class="wide">Fonte dos nomes dos produtos<select id="visualProductFont"><option value="Georgia">Georgia (clássica)</option><option value="Arial">Arial (simples)</option><option value="Trebuchet MS">Trebuchet (moderna)</option><option value="Times New Roman">Times New Roman (elegante)</option></select></label><label class="wide">Fonte 3D do endereço e telefone<select id="visualFooterContactFont"><option value="Georgia">Georgia (clássica)</option><option value="Arial Black">Arial Black (forte)</option><option value="Impact">Impact (marcante)</option><option value="Trebuchet MS">Trebuchet (moderna)</option><option value="Times New Roman">Times New Roman (elegante)</option></select></label>');
   function applyVisualSettings(){const root=document.documentElement;root.style.setProperty('--catalog-columns',String(visualSettings.cardColumns===1||visualSettings.cardColumns==='1'?1:2));root.classList.toggle('catalog-single-column',Number(visualSettings.cardColumns)===1);root.style.setProperty('--price-badge-background',visualSettings.priceBadgeBackground||'#244637');root.style.setProperty('--price-badge-text',visualSettings.priceBadgeText||'#ffffff');root.style.setProperty('--visual-hero-text-border',visualSettings.heroTextBorder||visualDefaults.heroTextBorder);root.style.setProperty('--visual-hero-text-border-width',Math.min(6,Math.max(0,Number(visualSettings.heroTextBorderWidth??1)))+'px');root.style.setProperty('--hero-text-x',String(Math.min(100,Math.max(0,Number(visualSettings.heroTextX??0)))/100));root.style.setProperty('--hero-text-y',String(Math.min(100,Math.max(0,Number(visualSettings.heroTextY??100)))/100));$('#cartLaunch').hidden=visualSettings.cartEnabled===false;root.style.setProperty('--visual-page',visualSettings.page);root.style.setProperty('--visual-hero-text',visualSettings.heroText);root.style.setProperty('--visual-section-text',visualSettings.sectionText);root.style.setProperty('--visual-product-text',visualSettings.productText);root.style.setProperty('--visual-footer-text',visualSettings.footerText);root.style.setProperty('--footer-contact-text-color',visualSettings.footerContactTextColor||visualDefaults.footerContactTextColor);root.style.setProperty('--footer-shadow-color',visualSettings.footerShadowColor||visualDefaults.footerShadowColor);root.style.setProperty('--footer-contact-font',`"${visualSettings.footerContactFont||visualDefaults.footerContactFont}"`);root.style.setProperty('--visual-button',visualSettings.button);root.style.setProperty('--visual-heading-font',`"${visualSettings.headingFont||visualDefaults.headingFont}",serif`);root.style.setProperty('--visual-body-font',`"${visualSettings.bodyFont||visualDefaults.bodyFont}",sans-serif`);root.style.setProperty('--visual-product-font',`"${visualSettings.productFont||visualDefaults.productFont}",serif`);root.style.setProperty('--visual-background',visualSettings.backgroundImage?`url("${visualSettings.backgroundImage}")`:'none');root.style.setProperty('--visual-opacity',String(Number(visualSettings.opacity)/100));root.style.setProperty('--visual-bg-x',`${visualSettings.bgX}%`);root.style.setProperty('--visual-bg-y',`${visualSettings.bgY}%`);root.style.setProperty('--visual-bg-size',`${visualSettings.bgSize}%`);const menuTitleEl=$('.section-heading h2');if(menuTitleEl){menuTitleEl.textContent=String(visualSettings.menuTitle??visualDefaults.menuTitle).trim()||visualDefaults.menuTitle;menuTitleEl.hidden=Boolean(visualSettings.menuTitleHidden);}const menuEyebrowEl=$('.section-heading .eyebrow.dark');if(menuEyebrowEl){menuEyebrowEl.textContent=String(visualSettings.menuEyebrow??visualDefaults.menuEyebrow).trim()||visualDefaults.menuEyebrow;menuEyebrowEl.hidden=Boolean(visualSettings.menuEyebrowHidden);}const title=String(visualSettings.specificationsTitle||visualDefaults.specificationsTitle).trim()||visualDefaults.specificationsTitle;$('#detailIngredients').closest('.ingredients').querySelector('span').textContent=title.toLocaleUpperCase('pt-BR');$('#dishIngredients').closest('label').firstChild.textContent=title;const prefButton=$('#preferenceToggle');if(prefButton.getAttribute('aria-expanded')!=='true')prefButton.textContent=`＋ ${String(visualSettings.preferenceButtonLabel||'Personalizar este produto ou serviço').trim()||'Personalizar este produto ou serviço'}`;}
   function applyFooterSloganSetting(){const slogan=$('#footerSlogan');if(slogan)slogan.hidden=Boolean(visualSettings.footerSloganHidden);const heroEyebrow=$('.hero .eyebrow');if(heroEyebrow)heroEyebrow.hidden=Boolean(visualSettings.heroEyebrowHidden);}
-  function updateVisualPreview(){applyVisualSettings();applyFooterSloganSetting();}
+  function updateVisualPreview(){applyVisualSettings();applyFooterSloganSetting();queueOwnerLivePreview();}
   function fillVisualForm(){const columnsInput=$('#visualCardColumns');if(columnsInput)columnsInput.value=String(visualSettings.cardColumns||2);const priceText=$('#visualPriceBadgeText');if(priceText){priceText.value=visualSettings.priceBadgeText||'#ffffff';priceText.style.backgroundColor=priceText.value;}const priceInput=$('#visualPriceBadgeBackground');if(priceInput){priceInput.value=visualSettings.priceBadgeBackground||'#244637';priceInput.style.backgroundColor=priceInput.value;}fillHeroTextPositions();fillHeroBorderWidth();const border=$('#heroTextBorder');border.value=visualSettings.heroTextBorder||visualDefaults.heroTextBorder;border.style.backgroundColor=border.value;for(const [id,key] of [['visualPageColor','page'],['visualHeroText','heroText'],['visualSectionText','sectionText'],['visualProductText','productText'],['visualFooterText','footerText'],['visualFooterContactTextColor','footerContactTextColor'],['visualFooterShadowColor','footerShadowColor'],['visualButtonColor','button']]){const input=$(`#${id}`);input.value=visualSettings[key]||visualDefaults[key];input.style.backgroundColor=input.value;}$('#visualFooterContactFont').value=visualSettings.footerContactFont||visualDefaults.footerContactFont;$('#visualCartEnabled').checked=visualSettings.cartEnabled!==false;$('#visualBackgroundOpacity').value=visualSettings.opacity;$('#visualOpacityValue').textContent=`${visualSettings.opacity}%`;$('#visualBackgroundImage').value='';updateVisualPreview();}
   fillConfigForm();
   $('#configPageColor').addEventListener('input',event=>{event.target.style.backgroundColor=event.target.value;});
@@ -2245,7 +2252,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     visualSettings.hideReadDescription=$('#configHideReadDescription').checked;
     $('#readDescription').hidden=visualSettings.hideReadDescription||!($('#detailDescription').textContent.trim()||$('#detailIngredients').textContent.trim());
     visualSettings.page=$('#configPageColor').value||visualDefaults.page;
-    applyVisualSettings(); applyFooterSloganSetting(); render(); persistVisualSettings();
+    applyVisualSettings(); applyFooterSloganSetting(); render();
   };
   configPanel.querySelectorAll('#configMenuTitle,#configMenuTitleHidden,#configMenuEyebrow,#configMenuEyebrowHidden,#configFooterSloganHidden,#configFooterAddressEnabled,#configFooterPhoneEnabled,#configHeroEyebrowHidden,#configSpecificationsTitle,#configHideReadDescription,#configPreferenceButtonLabel,#configPageColor').forEach(input=>input.addEventListener(input.type==='checkbox'||input.type==='color'?'change':'input',updateConfigPreview));
   $('#configForm').addEventListener('submit',()=>{visualSettings.footerSloganHidden=$('#configFooterSloganHidden').checked;visualSettings.heroEyebrowHidden=$('#configHeroEyebrowHidden').checked;});
@@ -2263,11 +2270,13 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     try{
       if(backgroundFile){if(backgroundFile.size>8*1024*1024){toast('A imagem deve ter até 8 MB.');return;}visualSettings.backgroundImage=await compactImage(backgroundFile);}
       if(heroFile){if(heroFile.size>8*1024*1024){toast('A imagem deve ter até 8 MB.');return;}business={...business,heroImage:heroImageDraft||await compactImage(heroFile,1600,0.86)};heroImageDraft=business.heroImage;visualSettings.backgroundImage=business.heroImage;}
+      if(heroImageRemovedDraft)business={...business,heroImage:'',heroPositionX:50,heroPosition:50,heroZoom:100};
       business={...business,name:$('#editBusinessName').value.trim(),tagline:$('#editTagline').value.trim(),ogTitle:$('#editBusinessName').value.trim(),installAppName,heroPositionX:Number($('#heroPositionX').value),heroPosition:Number($('#heroPosition').value),heroZoom:Number($('#heroZoom').value),heroFit:business.heroFit||'cover',heroTransparency:Number($('#heroTransparency').value),heroOverlayImage:'',visualSettings:{...visualSettings}};
       heroOverlayDraft='';heroOverlayRemoved=false;
       catalogProjectStorage.setItem('saborNordesteBusiness',JSON.stringify(business));
       catalogProjectStorage.setItem('assisVisualSettings',JSON.stringify(visualSettings));
         heroImageEditPending=false;
+       heroImageRemovedDraft=false;
        applyVisualSettings();applyFooterSloganSetting();fillVisualForm();render();renderSocialLinks();
        if(returnToHero){$('#adminDialog').close();window.scrollTo({top:0,behavior:'smooth'});}
        await syncToSheet({action:'saveBusiness',business});
@@ -2281,7 +2290,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     visualSettings[key]=key==='opacity'?Number(input.value):input.value;
     if(input.type==='color')input.style.backgroundColor=input.value;
     $('#visualOpacityValue').textContent=`${visualSettings.opacity}%`;
-    updateVisualPreview(); persistVisualSettings();
+    updateVisualPreview();
     updateHeroEditPreview();
   }));
   const heroTextLabel=$('#visualHeroText').closest('label');
@@ -2299,7 +2308,6 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     visualSettings.heroTextBorder=heroTextBorderInput.value;
     heroTextBorderInput.style.backgroundColor=heroTextBorderInput.value;
     updateVisualPreview();
-    persistVisualSettings();
     updateHeroEditPreview();
   });
   const heroBorderWidthLabel=document.createElement('label');
@@ -2317,7 +2325,6 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     visualSettings.heroTextBorderWidth=Number(heroBorderWidthInput.value);
     $('#heroBorderWidthValue').textContent=`${heroBorderWidthInput.value} px`;
     updateVisualPreview();
-    persistVisualSettings();
     updateHeroEditPreview();
   });
   const heroTextPositionControls=document.createElement('div');
@@ -2341,7 +2348,6 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
       visualSettings[key]=Number(input.value);
       value.textContent=`${input.value}%`;
       updateVisualPreview();
-      persistVisualSettings();
       updateHeroEditPreview();
     });
   }
@@ -2354,13 +2360,13 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     });
   }
   applyVisualSettings();applyFooterSloganSetting();fillVisualForm();
-  $('#visualCartEnabled').addEventListener('change',event=>{visualSettings.cartEnabled=event.target.checked;persistVisualSettings(true);applyVisualSettings();});
-  $('#visualBackgroundOpacity').addEventListener('input',event=>{visualSettings.opacity=Number(event.target.value);$('#visualOpacityValue').textContent=`${visualSettings.opacity}%`;updateVisualPreview();persistVisualSettings();});
+  $('#visualCartEnabled').addEventListener('change',event=>{visualSettings.cartEnabled=event.target.checked;applyVisualSettings();});
+  $('#visualBackgroundOpacity').addEventListener('input',event=>{visualSettings.opacity=Number(event.target.value);$('#visualOpacityValue').textContent=`${visualSettings.opacity}%`;updateVisualPreview();});
   $('#resetVisual').addEventListener('click',()=>queueMicrotask(fillVisualForm));
   $('#visualBackgroundImage').addEventListener('change',async event=>{const file=event.target.files[0];if(!file)return;try{if(file.size>8*1024*1024){toast('A imagem deve ter até 8 MB.');event.target.value='';return;}visualSettings.backgroundImage=await compactImage(file);updateVisualPreview();}catch(error){console.error('Não foi possível carregar a imagem de fundo:',error);toast('Não foi possível carregar a imagem.');}});
   $('#visualForm').addEventListener('submit',async event=>{event.preventDefault();try{visualSettings={...visualSettings,page:$('#visualPageColor').value,heroText:$('#visualHeroText').value,sectionText:$('#visualSectionText').value,productText:$('#visualProductText').value,footerText:$('#visualFooterText').value,footerContactTextColor:$('#visualFooterContactTextColor').value,footerShadowColor:$('#visualFooterShadowColor').value,footerContactFont:$('#visualFooterContactFont').value,button:$('#visualButtonColor').value,priceBadgeBackground:$('#visualPriceBadgeBackground')?.value||visualSettings.priceBadgeBackground||'#244637',priceBadgeText:$('#visualPriceBadgeText')?.value||visualSettings.priceBadgeText||'#ffffff',cardColumns:Number($('#visualCardColumns')?.value||visualSettings.cardColumns||2),opacity:Number($('#visualBackgroundOpacity').value)};catalogProjectStorage.setItem('assisVisualSettings',JSON.stringify(visualSettings));business={...business,visualSettings:{...visualSettings}};applyVisualSettings();render();fillVisualForm();await syncToSheet({action:'saveBusiness',business});closeOwnerPanelAfterSave();}catch(error){console.error('Não foi possível salvar a aparência:',error);toast('Não foi possível salvar.');}});
-  $('#removeVisualBackground').addEventListener('click',()=>{visualSettings.backgroundImage='';applyVisualSettings();catalogProjectStorage.setItem('assisVisualSettings',JSON.stringify(visualSettings));fillVisualForm();persistVisualSettings(true);toast('Imagem de fundo removida.');});
-  $('#resetVisual').addEventListener('click',()=>{visualSettings={...visualDefaults,backgroundImage:business.heroImage||''};applyVisualSettings();applyFooterSloganSetting();catalogProjectStorage.setItem('assisVisualSettings',JSON.stringify(visualSettings));fillVisualForm();persistVisualSettings(true);toast('Aparência original restaurada.');});
+  $('#removeVisualBackground').addEventListener('click',()=>{visualSettings.backgroundImage='';applyVisualSettings();fillVisualForm();queueOwnerLivePreview();});
+  $('#resetVisual').addEventListener('click',()=>{visualSettings={...visualDefaults,backgroundImage:business.heroImage||''};applyVisualSettings();applyFooterSloganSetting();fillVisualForm();queueOwnerLivePreview();});
   document.querySelectorAll('.tab').forEach(button=>button.addEventListener('click',()=>{if(button.dataset.tab==='config'){pendingConfigAccess=true;$('#loginError').textContent='';$('#ownerPassword').value='';$('#loginDialog').showModal();setTimeout(()=>$('#ownerPassword').focus(),50);return;}document.querySelectorAll('.tab').forEach(tab=>tab.classList.toggle('active',tab===button));document.querySelectorAll('.admin-panel').forEach(panel=>{if(panel.id!=='panel-affiliates')panel.hidden=panel.id!==`panel-${button.dataset.tab}`;});if(button.dataset.tab==='visual')fillVisualForm();if(button.dataset.tab==='identity'){ $('#editBusinessName').value=business.name;$('#editTagline').value=business.tagline;$('#editAddress').value=business.address||'';$('#editMapsUrl').value=business.mapsUrl||'';$('#editWhatsapp').value=business.whatsapp||'';$('#editDeliveryImageEnabled').checked=business.deliveryImageEnabled===true;deliveryImageDraft='';$('#editDeliveryImage').value='';$('#editDeliveryImagePreview').src=business.deliveryImage||'entrega.png';$('#editDeliveryFee').value=business.deliveryFee??0;$('#editHeroImage').value='';$('#heroPositionX').value=business.heroPositionX??50;$('#heroPosition').value=business.heroPosition??50;$('#heroZoom').value=business.heroZoom??100;$('#heroPositionValue').textContent=`Horizontal ${$('#heroPositionX').value}% · vertical ${$('#heroPosition').value}% · zoom ${$('#heroZoom').value}%`;updateHeroEditPreview();}if(button.dataset.tab==='hours'){renderWeeklyHours();renderSpecialHours();}}));
   $('#ogImagePreview')?.addEventListener('error', () => {
     $('#ogPreviewEmpty').hidden = false;
@@ -2523,8 +2529,8 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     globalActionToggles.append(label);
     input.addEventListener('change',()=>{
       visualSettings.allCategoriesHiddenActions={...visualSettings.allCategoriesHiddenActions,[key]:input.checked};
-      persistVisualSettings();
       updateCategoryActionToggles();
+      queueOwnerLivePreview();
       render();
     });
   }
@@ -2546,7 +2552,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
       else individual[key]=select.value==='hide';
       settings[categoryKey]=individual;
       visualSettings.categoryHiddenActions=settings;
-      persistVisualSettings();
+      queueOwnerLivePreview();
       render();
     });
   }
@@ -2681,7 +2687,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     $('#editWhatsapp').setCustomValidity('');
     const file = $('#editHeroImage').files[0];
     try {
-      let newHeroImage = business.heroImage;
+      let newHeroImage = heroImageRemovedDraft?'':business.heroImage;
       if (file) {
         if (file.size > 8 * 1024 * 1024) {
           toast('A imagem deve ter até 8 MB.');
@@ -2737,6 +2743,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
         heroImage: newHeroImage
       };
       heroImageDraft=newHeroImage;
+      heroImageRemovedDraft=false;
       deliveryImageDraft=newDeliveryImage;
       mapImageDraft=newMapImage;
       heroTransparencyPreview=null;
@@ -2754,18 +2761,12 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
   });
   $('#removeHeroImage').addEventListener('click', async () => {
     heroImageDraft='';
-    business = { ...business, heroImage: '', heroPositionX:50, heroPosition:50, heroZoom:100, ogImage: business.ogImage || defaultOgImage };
+    heroImageRemovedDraft=true;
+    heroImageEditPending=true;
     visualSettings.backgroundImage='';
     $('#editHeroImage').value = '';
-    try {
-      catalogProjectStorage.setItem('saborNordesteBusiness', JSON.stringify(business));
-      catalogProjectStorage.setItem('assisVisualSettings',JSON.stringify(visualSettings));applyVisualSettings();
-      render();
-      toast('Imagem original restaurada.');
-      await syncToSheet({ action: 'saveBusiness', business });
-    } catch (error) {
-      console.error('Não foi possível restaurar a imagem:', error);
-    }
+    $('#heroPositionX').value='50';$('#heroPosition').value='50';$('#heroZoom').value='100';
+    updateVisualPreview();updateHeroEditPreview();
   });
   $('#passwordForm').addEventListener('submit',async event=>{event.preventDefault();if(!navigator.onLine){toast('Você está sem internet. Conecte-se para alterar a senha.');return;}const error=$('#passwordError'),current=$('#currentPassword').value,next=$('#newPassword').value;error.textContent='';if(next.length<4||next.length>128){error.textContent='A nova senha precisa ter entre 4 e 128 caracteres.';return;}if(next!==$('#confirmPassword').value){error.textContent='As senhas novas não conferem.';return;}try{const result=await ownerPasswordRequest('changeOwnerPassword',current,next);if(result.valid!==true)throw new Error('Senha atual incorreta.');ownerPassword=next;event.target.reset();toast('Senha alterada com sucesso em todos os dispositivos!');closeOwnerPanelAfterSave();}catch(err){console.error('Falha ao alterar a senha remota:',err);error.textContent=err.message||'Não foi possível alterar a senha. Confira a conexão e tente novamente.';}});
   function renderCart(){const count=cart.reduce((sum,item)=>sum+item.quantity,0);$('#cartCount').textContent=count;$('#cartItems').innerHTML=cart.length?cart.map(item=>`<div class="cart-row"><div class="cart-row-copy"><b>${esc(item.name)}</b><small>${money(item.price)} cada${item.preference?`<br>Preferência: ${esc(item.preference)}`:''}</small></div><div class="quantity-control"><button type="button" data-cart-minus="${esc(item.id)}">−</button><span>${item.quantity}</span><button type="button" data-cart-plus="${esc(item.id)}">＋</button></div><strong>${money(item.price*item.quantity)}</strong></div>`).join(''):'<div class="cart-empty">Sua lista está vazia. Selecione produtos ou serviços da vitrine.</div>';const subtotal=cart.reduce((sum,item)=>sum+item.price*item.quantity,0);const isDelivery=$('#orderMode').value==='delivery';const hasDeliveryFee=business.deliveryFee!==null&&business.deliveryFee!==''&&Number.isFinite(Number(business.deliveryFee));const offersDelivery=!hasDeliveryFee||Number(business.deliveryFee)>0;$('#orderModeLabel').hidden=!offersDelivery;if(!offersDelivery)$('#orderMode').value='pickup';const fee=isDelivery&&hasDeliveryFee?Number(business.deliveryFee):0;const total=subtotal+fee;$('#deliveryRow').hidden=!isDelivery||!offersDelivery;$('#cartSubtotal').textContent=money(subtotal);$('#cartDelivery').textContent=hasDeliveryFee?money(fee):'A combinar';$('#cartTotal').textContent=money(total);const phone=String(business.whatsapp||'').replace(/\D/g,'');const checkout=$('#checkoutWhatsapp');checkout.hidden=cart.length===0||phone.length<10;$('#cartHint').textContent=cart.length&&!checkout.hidden?'Confira os itens, a modalidade e o total e envie sua solicitação pelo WhatsApp.':cart.length?'Cadastre o WhatsApp da loja nas configurações para receber solicitações.':'';if(!checkout.hidden){const number=phone.startsWith('55')?phone:`55${phone}`;const lines=cart.map(item=>`${item.quantity}x ${item.name} · Código ${item.code} — ${money(item.price*item.quantity)}${item.preference?`\n   Preferência: ${item.preference}`:''}`).join('\n');const mode=isDelivery&&offersDelivery?'Receber no endereço':'Retirar no Local';const orderHeader=`${normalizeOrderMessage(business.orderMessage)} (${mode}):`;checkout.href=`https://wa.me/${number}?text=${encodeURIComponent(`${orderHeader}\n${lines}\nSubtotal: ${money(subtotal)}\n${isDelivery&&offersDelivery?`Entrega: ${hasDeliveryFee?money(fee):'A combinar'}\n`:''}Total: ${money(total)}`)}`;}}
@@ -3291,7 +3292,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     });
     input.addEventListener('change',async()=>{
       if(!input.files[0])return;
-      try{preview.src=await readIdentityPng(input.files[0]);preview.hidden=false;identityImageRemoved[kind]=false;}
+      try{preview.src=await readIdentityPng(input.files[0]);preview.hidden=false;identityImageRemoved[kind]=false;queueOwnerLivePreview();}
       catch(error){input.value='';toast(error.message);}
     });
   }
@@ -3322,6 +3323,16 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     if(event.target.closest?.('#footerMapLink, #footerAddressMapLink'))event.preventDefault();
   });
   function renderIdentityImages(address,phone,formattedPhone){
+    const desktopLink=$("#desktopAddressLink"),desktopImage=$("#desktopAddressImage"),hero=$(".hero");
+    if(desktopLink&&desktopImage){
+      const source=business.addressImage||"";
+      const visible=Boolean(source)&&visualSettings.footerAddressEnabled!==false;
+      desktopLink.hidden=!visible;
+      hero.classList.toggle("has-desktop-address",visible);
+      desktopImage.alt=business.address||"Endereço da loja";
+      if(source&&desktopImage.dataset.identitySource!==source){desktopImage.dataset.identitySource=source;setDishImage(desktopImage,source);}
+      if(!source){delete desktopImage.dataset.identitySource;desktopImage.removeAttribute("src");}
+    }
     let addressLink=$('#footerAddressMapLink');
     if(!addressLink){
       addressLink=document.createElement('a');addressLink.id='footerAddressMapLink';
@@ -3448,6 +3459,195 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
   });
   updateAffiliateField();
   $('.admin-tabs [data-tab="visual"]')?.remove();
+  // A prévia usa a própria vitrine, com a largura de um celular.
+  const ownerPreview=document.createElement("aside");
+  ownerPreview.className="owner-mobile-preview";
+  ownerPreview.setAttribute("aria-label","Prévia interativa da vitrine no celular");
+  ownerPreview.innerHTML='<div class="owner-preview-heading"><h3>Prévia no celular</h3><button type="button" class="owner-preview-expand" aria-pressed="false">Ampliar painel</button></div><div class="owner-preview-controls"><label>Modelo de tela<select class="owner-preview-device"><option value="auto">Automático</option><option value="390x844">390 × 844 px</option><option value="360x800">360 × 800 px</option><option value="412x915">412 × 915 px</option><option value="custom">Personalizado</option></select></label><label>Zoom<select class="owner-preview-zoom"><option value="fit">Ajustar à largura</option><option value="actual">100%</option></select></label><div class="owner-preview-custom" hidden><label>Largura (px)<input class="owner-preview-width" type="number" min="320" max="600" value="390"></label><label>Altura (px)<input class="owner-preview-height" type="number" min="500" max="1200" value="844"></label></div></div><div class="owner-mobile-preview-viewport"><div class="owner-mobile-preview-stage"><iframe id="ownerMobilePreviewFrame" title="Vitrine interativa no celular" allow="microphone; camera; geolocation; clipboard-write"></iframe></div></div>';
+  adminDialog.append(ownerPreview);
+  const ownerPreviewFrame=ownerPreview.querySelector("iframe");
+  const ownerPreviewStage=ownerPreview.querySelector(".owner-mobile-preview-stage");
+  const ownerPreviewViewport=ownerPreview.querySelector(".owner-mobile-preview-viewport");
+  const previewDevice=ownerPreview.querySelector(".owner-preview-device");
+  const previewZoom=ownerPreview.querySelector(".owner-preview-zoom");
+  const previewWidth=ownerPreview.querySelector(".owner-preview-width");
+  const previewHeight=ownerPreview.querySelector(".owner-preview-height");
+  function sizeOwnerMobilePreview(){
+    const available=ownerPreviewViewport.clientWidth;if(!available)return;
+    let width,height;
+    if(previewDevice.value==="auto"){
+      width=Math.max(320,Math.min(430,available));
+      height=Math.max(500,Math.min(1200,ownerPreviewViewport.clientHeight||844));
+    }else{
+      width=Math.max(320,Math.min(600,Number(previewWidth.value)||390));
+      height=Math.max(500,Math.min(1200,Number(previewHeight.value)||844));
+    }
+    const scale=previewZoom.value==="actual"?1:Math.min(1,available/width);
+    ownerPreviewStage.style.setProperty("--preview-scale",String(scale));
+    ownerPreviewStage.style.setProperty("--device-width",width+"px");
+    ownerPreviewStage.style.setProperty("--device-height",height+"px");
+    ownerPreviewStage.style.width=Math.max(available,width*scale)+"px";
+    ownerPreviewStage.style.height=(height*scale)+"px";
+  }
+  previewDevice.addEventListener("change",()=>{
+    const custom=previewDevice.value==="custom";
+    ownerPreview.querySelector(".owner-preview-custom").hidden=!custom;
+    if(!custom&&previewDevice.value!=="auto"){const [w,h]=previewDevice.value.split("x");previewWidth.value=w;previewHeight.value=h;}
+    sizeOwnerMobilePreview();
+  });
+  [previewWidth,previewHeight,previewZoom].forEach(control=>control.addEventListener("input",sizeOwnerMobilePreview));
+  ownerPreview.querySelector(".owner-preview-expand").addEventListener("click",event=>{
+    const expanded=adminDialog.classList.toggle("preview-expanded");
+    event.currentTarget.setAttribute("aria-pressed",String(expanded));
+    event.currentTarget.textContent=expanded?"Reduzir painel":"Ampliar painel";
+    sizeOwnerMobilePreview();
+  });
+  function previewMessage(target,message){
+    if(!target)return;
+    target.postMessage(message,location.origin==="null"?"*":location.origin);
+  }
+  function updateOwnerMobileHeroPreview(){
+    queueOwnerLivePreview();
+  }
+  function collectOwnerLiveDraft(){
+    const value=id=>document.getElementById(id)?.value;
+    const checked=id=>Boolean(document.getElementById(id)?.checked);
+    const configVisible=!$('#panel-config').hidden;
+    const identityPanel=$('#panel-identity');
+    const identityVisible=Boolean(identityPanel&&!identityPanel.hidden);
+    if(configVisible||identityVisible){
+      const b=ownerLiveDraft.business;
+      for(const [id,key] of [['editBusinessName','name'],['editTagline','tagline'],['editAddress','address'],['editWhatsapp','whatsapp'],['editMapsUrl','mapsUrl'],['editMapLatitude','mapLatitude'],['editMapLongitude','mapLongitude']]){
+        if(value(id)!==undefined)b[key]=value(id);
+      }
+      b.heroPositionX=Number(value('heroPositionX'));b.heroPosition=Number(value('heroPosition'));
+      b.heroZoom=Number(value('heroZoom'));b.heroTransparency=Number(value('heroTransparency'));
+      if(heroImageRemovedDraft)b.heroImage='';
+      else if(heroImageDraft)b.heroImage=heroImageDraft;
+      if(identityVisible){
+        b.deliveryImageEnabled=checked('editDeliveryImageEnabled');
+        b.deliveryFee=Number(value('editDeliveryFee')||0);
+        b.mapUseCoordinates=mapUseCoordinatesDraft;
+        if(deliveryImageDraft)b.deliveryImage=deliveryImageDraft;
+        if(mapImageDraft)b.mapImage=mapImageDraft;
+        for(const kind of ['address','phone']){
+          if(identityImageRemoved[kind])b[kind+'Image']='';
+          else if($('#identityImage-'+kind)?.files.length&&!$('#identityPreview-'+kind).hidden)b[kind+'Image']=$('#identityPreview-'+kind).src;
+        }
+      }
+    }
+    if($('#identitySocialForm')?.getClientRects().length){
+      ownerLiveDraft.business.socialLinks={instagram:value('configInstagram'),facebook:value('configFacebook'),youtube:value('configYoutube')};
+    }
+    if($('#hoursForm')?.getClientRects().length){
+      const hours={};
+      document.querySelectorAll('#weeklyHours [data-day]').forEach(row=>{
+        hours[row.dataset.day]={closed:row.querySelector('[data-closed]').checked,openTime:row.querySelector('[data-open]').value,closeTime:row.querySelector('[data-close-time]').value};
+      });
+      ownerLiveDraft.business.weeklyHours=hours;
+    }
+    const form=$('#dishForm');
+    if(form?.getClientRects().length){
+      const id=value('dishId'), existing=dishes.find(d=>d.id===id);
+      const name=value('dishName')||'', categoryValue=value('dishCategory')||'';
+      const draft={...(existing||{}),id:id||'owner-preview-new',name,category:categoryValue,price:Number(value('dishPrice')||0),description:value('dishDescription')||'',ingredients:value('dishIngredients')||''};
+      draft.featured=checked('dishFeatured');draft.hidden=checked('dishHidden');
+      const photos=(existing?dishImages(existing):[]).filter((_,index)=>!removedDishPhotoIndexes.has(index));
+      for(const file of selectedDishPhotos){
+        if(!ownerPreviewPhotoCache.has(file)){
+          ownerPreviewPhotoCache.set(file,null);
+          compactImage(file).then(src=>{ownerPreviewPhotoCache.set(file,src);queueOwnerLivePreview();}).catch(()=>{});
+        }
+        const src=ownerPreviewPhotoCache.get(file);if(src)photos.push(src);
+      }
+      if(photos.length){draft.image=photos[0];draft.images=photos;}
+      if(name||existing){
+        ownerLiveDraft.dishes=dishes.map(d=>d.id===id?draft:d);
+        if(!existing)ownerLiveDraft.dishes=[...ownerLiveDraft.dishes,draft];
+      }else delete ownerLiveDraft.dishes;
+    }else delete ownerLiveDraft.dishes;
+    ownerLiveDraft.visual={...visualSettings};
+    return ownerLiveDraft;
+  }
+  function queueOwnerLivePreview(){
+    if(isOwnerMobilePreview)return;
+    const frame=document.getElementById('ownerMobilePreviewFrame');
+    if(!frame?.dataset.started||!$('#adminDialog')?.open)return;
+    clearTimeout(ownerLiveTimer);
+    ownerLiveTimer=setTimeout(()=>{
+      if(!$('#adminDialog').open)return;
+      previewMessage(frame.contentWindow,{type:'owner-preview-live',draft:collectOwnerLiveDraft()});
+    },80);
+  }
+  function renderOwnerLiveState(){
+    if(!isOwnerMobilePreview||!ownerLiveState||renderingOwnerLiveState)return;
+    const saved={business,dishes,visualSettings};
+    renderingOwnerLiveState=true;
+    try{
+      business={...business,...ownerLiveState.business};
+      if(ownerLiveState.dishes)dishes=ownerLiveState.dishes;
+      visualSettings={...visualSettings,...ownerLiveState.visual};
+      applyVisualSettings();applyFooterSloganSetting();render();renderSocialLinks();
+    }finally{
+      business=saved.business;dishes=saved.dishes;visualSettings=saved.visualSettings;
+      renderingOwnerLiveState=false;
+    }
+  }
+  function applyOwnerPreviewDraft(){
+    if(!isOwnerMobilePreview||!ownerPreviewDraft)return;
+    const draft=ownerPreviewDraft,photo=$("#heroPhoto");if(!photo)return;
+    photo.hidden=!draft.image;
+    if(draft.image&&photo.getAttribute("src")!==draft.image)photo.src=draft.image;
+    if(!draft.image)photo.removeAttribute("src");
+    photo.style.objectFit="cover";
+    photo.style.objectPosition=draft.x+"% "+draft.y+"%";
+    photo.style.transform="scale("+Math.max(1,Math.min(200,draft.zoom))/100+")";
+    photo.style.opacity=String((100-Math.max(0,Math.min(100,draft.transparency)))/100);
+    $(".hero").classList.toggle("has-custom-image",Boolean(draft.image));
+    $("#businessName").textContent=draft.name||"";
+    $(".brand p").textContent=draft.tagline||"";
+    if(draft.rootStyle)document.documentElement.style.cssText=draft.rootStyle;
+  }
+  function startOwnerMobilePreview(){
+    if(isOwnerMobilePreview||!matchMedia("(min-width: 900px)").matches)return;
+    if(!ownerPreviewFrame.dataset.started){
+      ownerPreviewFrame.dataset.started="true";
+      ownerPreviewFrame.addEventListener("load",()=>{sizeOwnerMobilePreview();updateOwnerMobileHeroPreview();});
+      const url=new URL(location.href);url.searchParams.set("ownerPreview","mobile");url.hash="";
+      ownerPreviewFrame.src=url.href;
+    }
+    sizeOwnerMobilePreview();
+  }
+  window.addEventListener("message",event=>{
+    if(!isOwnerMobilePreview||event.source!==window.parent||event.origin!==location.origin)return;
+    if(event.data?.type==="owner-preview-clear"){ownerLiveState=null;applyVisualSettings();applyFooterSloganSetting();render();renderSocialLinks();}
+    if(event.data?.type==="owner-preview-live"&&event.data.draft){ownerLiveState=event.data.draft;renderOwnerLiveState();}
+    if(event.data?.type==="owner-preview-refresh"){void loadFromSheet().then(()=>renderOwnerLiveState());}
+  });
+  function notifyOwnerMobilePreview(){
+    const frame=document.getElementById("ownerMobilePreviewFrame");
+    if(isOwnerMobilePreview||!frame?.dataset.started)return;
+    clearTimeout(frame.previewRefreshTimer);
+    frame.previewRefreshTimer=setTimeout(()=>previewMessage(frame.contentWindow,{type:"owner-preview-refresh"}),500);
+  }
+  if("ResizeObserver" in window)new ResizeObserver(sizeOwnerMobilePreview).observe(ownerPreviewViewport);
+  window.addEventListener("resize",()=>{if(adminDialog.open)startOwnerMobilePreview();});
+  adminDialog.addEventListener("input",()=>{if(adminDialog.open)updateOwnerMobileHeroPreview();});
+  adminDialog.addEventListener("change",()=>{if(adminDialog.open)updateOwnerMobileHeroPreview();});
+  const ownerPreviewPhotoCache=new WeakMap();
+  document.addEventListener('input',event=>{if(event.target.closest('#dishForm'))queueOwnerLivePreview();});
+  document.addEventListener('change',event=>{if(event.target.closest('#dishForm'))queueOwnerLivePreview();});
+  document.addEventListener('click',event=>{if(event.target.closest('#dishPhotoPreview, #removeHeroImage, [data-remove-identity-image]'))queueOwnerLivePreview();});
+  adminDialog.addEventListener("close",()=>{
+    clearTimeout(ownerLiveTimer);ownerLiveDraft={business:{}};
+    if(!isOwnerMobilePreview){
+      visualSettings={...visualDefaults,...read('assisVisualSettings',{})};
+      heroImageDraft='';heroImageRemovedDraft=false;heroImageEditPending=false;heroTransparencyPreview=null;
+      applyVisualSettings();applyFooterSloganSetting();render();
+    }
+    const frame=document.getElementById("ownerMobilePreviewFrame");
+    if(frame?.dataset.started)previewMessage(frame.contentWindow,{type:"owner-preview-clear"});
+  });
   $('#ownerButton').disabled=true;
   void initializeCatalog().then(async()=>{
     try{
@@ -3486,7 +3686,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
         toast('Sem internet. O catálogo salvo continua disponível para consulta.');
       });
       if(navigator.onLine!==false){
-        void refreshLiveData().then(()=>refreshAudioLibrary(true)).catch(error=>console.error('Falha na atualização:',error));
+        void refreshLiveData().then(()=>refreshAudioLibrary(!isOwnerMobilePreview)).catch(error=>console.error('Falha na atualização:',error));
       }
       document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refreshLiveData();});
     }finally{document.body.classList.add('catalog-ready');}
