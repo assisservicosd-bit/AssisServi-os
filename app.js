@@ -3369,7 +3369,10 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     try{
       $('#ownerButton').disabled=false;
       customCategories.forEach(name=>{if(![...$('#dishCategory').options].some(option=>option.value===name))$('#dishCategory').add(new Option(name,name));});
-      try{renderCategoryManager();updateCategoryScheduleFields();render();renderSocialLinks();applyVisualSettings();applyFooterSloganSetting();applyOgPreview();}catch(error){console.error('Falha na apresentação inicial:',error);}
+      try{renderCategoryManager();updateCategoryScheduleFields();render();
+        const live=document.getElementById("liveCatalog"),fallback=document.getElementById("catalogStaticFallback");
+        if(live){live.style.display="";if(fallback)fallback.remove();}
+        renderSocialLinks();applyVisualSettings();applyFooterSloganSetting();applyOgPreview();}catch(error){console.error('Falha na apresentação inicial:',error);}
       const availabilitySignature=()=>dishes.map(dish=>dish.id+':'+Number(isDishAvailable(dish,Date.now()))).join('|');
       let lastAvailability=availabilitySignature();
       window.setInterval(()=>{
