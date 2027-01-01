@@ -112,7 +112,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
   $('#chooseGallery').addEventListener('click',()=>$('#dishGalleryInput').click());
   $('#takePhoto').addEventListener('click',()=>$('#dishCameraInput').click());
   const read = (key, fallback) => { try { const value = catalogProjectStorage.getItem(key); return value === null ? fallback : JSON.parse(value); } catch (error) { console.error('Falha ao ler dados salvos:', error); return fallback; } };
-  let dishes = read('saborNordesteDishes', []);
+  let dishes = read('saborNordesteDishes', window.CATALOG_PUBLIC_SNAPSHOT?.dishes || []);
   let catalogDbPromise;
   function openCatalogDB(){
     if(!catalogDbPromise){
@@ -172,14 +172,14 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
       if(Array.isArray(stored)||catalogProjectStorage.getItem('saborNordesteDishes')!==null){
         catalogProjectStorage.removeItem('saborNordesteDishes');
       }
-      if(ensureDishCodes()){
+      if(ensureDishCodes()&&hadSavedCatalog){
         await writeCatalog(dishes);
         if(hadSavedCatalog)await save();
       }
     }catch(error){console.error('Não foi possível abrir o catálogo local:',error);}
   }
   // A chave nova elimina categorias antigas predefinidas sem apagar as criadas daqui em diante.
-  let customCategories = read('saborNordesteCategoriesV2', []);
+  let customCategories = read('saborNordesteCategoriesV2', window.CATALOG_PUBLIC_SNAPSHOT?.business?.categories || []);
   let specialCategoryName = read('saborNordesteSpecialCategoryName', '');
   if (typeof specialCategoryName !== 'string' || !specialCategoryName.trim()) {
     const savedSpecial = customCategories.find(name => !['servicos', 'afiliado', 'produtos', 'produto'].includes(String(name).trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR')));
@@ -213,7 +213,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
   const defaultBusiness={name:'Sua empresa',tagline:'Conheça nossos produtos e serviços.',shareText:'Confira a vitrine de Assis Serviços Digitais',orderMessage:defaultOrderMessage,address:'',whatsapp:'',openTime:'',closeTime:'',deliveryFee:null,specialHours:[],resetAt:Number(catalogProjectStorage.getItem('saborNordesteResetAt'))||0};
   let heroOverlayDraft='';
   let heroOverlayRemoved=false;
-  let business = {...defaultBusiness,...read('saborNordesteBusiness', {})};
+  let business = {...defaultBusiness,...read('saborNordesteBusiness', window.CATALOG_PUBLIC_SNAPSHOT?.business || {})};
   function normalizeOrderMessage(value){return String(value||defaultOrderMessage).replace(/\s*\((?:\{modalidade\}|Retirar na loja|Retirar no local|Receber no endereço)\)\s*:?\s*$/i,'').trim()||defaultOrderMessage;}
   function renderSocialLinks(){
     const container=$('#socialLinks');
@@ -1749,7 +1749,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
   visualDefaults.heroTextBorderWidth=1;
   visualDefaults.heroTextX=0;
   visualDefaults.heroTextY=100;
-  let visualSettings={...visualDefaults,...read('assisVisualSettings',{})};
+  let visualSettings={...visualDefaults,...read('assisVisualSettings',business.visualSettings || {})};
   let visualSyncTimer;
   function persistVisualSettings(syncNow = false) {
     catalogProjectStorage.setItem('assisVisualSettings', JSON.stringify(visualSettings));
@@ -3379,6 +3379,8 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
         if(next!==lastAvailability){lastAvailability=next;render();}
       },15000);
       document.body.classList.add('catalog-ready');
+      const notice=document.getElementById('initialCatalogNotice');
+      if(notice){notice.style.inset='0 0 auto 0';notice.style.display='block';notice.querySelector('p').textContent='Atualizando a vitrine…';}
       if(navigator.onLine!==false){
         const loaded=await loadFromSheet();
         finishInitialCatalogLoad(loaded===true);
