@@ -119,10 +119,15 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
       catalogDbPromise=new Promise((resolve,reject)=>{
         if(!window.indexedDB){reject(new Error('IndexedDB indisponível'));return;}
         const request=indexedDB.open(catalogProjectDb('saborNordesteCatalog'),1);
+        let abandoned=false;
+        const openTimer=setTimeout(()=>{abandoned=true;reject(new Error('Armazenamento local indisponível'));},4000);
+        request.onblocked=()=>{clearTimeout(openTimer);abandoned=true;reject(new Error('Armazenamento local ocupado'));};
         request.onupgradeneeded=()=>request.result.createObjectStore('catalog');
-        request.onerror=()=>reject(request.error);
+        request.onerror=()=>{clearTimeout(openTimer);reject(request.error);};
         request.onsuccess=()=>{
+          clearTimeout(openTimer);
           const db=request.result;
+          if(abandoned){db.close();return;}
           db.onversionchange=()=>{db.close();catalogDbPromise=null;};
           resolve(db);
         };
@@ -147,9 +152,38 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
       tx.onerror=tx.onabort=()=>reject(tx.error||new Error('Falha ao gravar catálogo'));
     });
   }
+  async function readCatalogPresentation(){
+    try{
+      const db=await openCatalogDB();
+      return await new Promise((resolve,reject)=>{
+        const tx=db.transaction('catalog','readonly'),request=tx.objectStore('catalog').get('presentation');
+        tx.oncomplete=()=>resolve(request.result||null);
+        tx.onerror=tx.onabort=()=>reject(tx.error||request.error);
+      });
+    }catch(error){return null;}
+  }
+  async function saveCatalogPresentation(){
+    try{
+      const snapshot=structuredClone({business,customCategories,categorySchedules,specialCategoryName,visualSettings});
+      const db=await openCatalogDB();
+      await new Promise((resolve,reject)=>{
+        const tx=db.transaction('catalog','readwrite');
+        tx.objectStore('catalog').put(snapshot,'presentation');
+        tx.oncomplete=()=>resolve();
+        tx.onerror=tx.onabort=()=>reject(tx.error);
+      });
+    }catch(error){console.warn("Não foi possível guardar a aparência para uso offline.",error);}
+  }
   async function initializeCatalog(){
     try{
-      const stored=await readCatalog();
+      const [stored,presentation]=await Promise.all([readCatalog(),readCatalogPresentation()]);
+      if(presentation&&!hasPendingSheetWrite('saveBusiness')){
+        if(presentation.business)business={...defaultBusiness,...presentation.business};
+        if(Array.isArray(presentation.customCategories))customCategories=presentation.customCategories;
+        if(presentation.categorySchedules)categorySchedules=presentation.categorySchedules;
+        if(presentation.specialCategoryName){specialCategoryName=presentation.specialCategoryName;fixedCategories[3]=specialCategoryName;}
+        if(presentation.visualSettings)visualSettings={...visualDefaults,...presentation.visualSettings};
+      }
       const hadSavedCatalog=Array.isArray(stored)||catalogProjectStorage.getItem('saborNordesteDishes')!==null;
       if(Array.isArray(stored))dishes=stored;
       else if(catalogProjectStorage.getItem('saborNordesteDishes')!==null)await writeCatalog(dishes);
@@ -292,7 +326,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
   installAppSide.addEventListener('click',openInstallAction);
   $('#installHelpClose').addEventListener('click', () => installHelpDialog.close());
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
-    window.addEventListener('load', () => {
+    (() => {
       const hadController=Boolean(navigator.serviceWorker.controller);
       let updateReloadPending=false;
       const reloadWhenIdle=()=>{
@@ -310,7 +344,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
         window.addEventListener('focus', checkForUpdates);
         document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForUpdates(); });
       }).catch(error => console.error('Falha ao preparar o aplicativo para instalação:', error));
-    });
+    })();
   }
   const money = value => Number(value).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
   const dishNameCollator=new Intl.Collator('pt-BR',{sensitivity:'base',numeric:true});
@@ -468,6 +502,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
   }
   window.addEventListener('online',()=>{void flushOfflineSync();});
   async function syncToSheet(payload) {
+    if(navigator.onLine===false){toast('Conecte-se à internet para salvar alterações.');return false;}
     if(!catalogBackendReady){if(payload.action==='saveBusiness')queueOfflineSync('saveBusiness',{business:payload.business||business});toast("Apps Script ainda não validado.");return false;}
     if (!API_URL){if(payload.action==='saveBusiness')queueOfflineSync('saveBusiness',{business:payload.business||business});return false;}
     const endpoint=API_URL;
@@ -551,10 +586,13 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
       if (catalogPending && !remoteResetAt && data.imageStorage==='drive-v1') queueCatalogSync(structuredClone(dishes),dishRevision);
       if (!hasPendingSheetWrite('saveBusiness') && data.initialized !== false && data.business && typeof data.business === 'object' && !Array.isArray(data.business)) { const {resetAt,...remoteBusiness}=data.business; business = { ...business, ...remoteBusiness, resetAt:resetAt||0 }; if(typeof business.specialCategoryName==='string'&&business.specialCategoryName.trim()){specialCategoryName=business.specialCategoryName.trim();fixedCategories[3]=specialCategoryName;catalogProjectStorage.setItem('saborNordesteSpecialCategoryName',JSON.stringify(specialCategoryName));if($('#specialCategoryNameInput'))$('#specialCategoryNameInput').value=specialCategoryName;} if(Array.isArray(business.categories)){customCategories=business.categories.filter(name=>normalizeCategory(name)!=='especial do dia'||normalizeCategory(specialCategoryName)==='especial do dia');if(!customCategories.some(name=>normalizeCategory(name)===normalizeCategory(specialCategoryName)))customCategories.splice(3,0,specialCategoryName);catalogProjectStorage.setItem('saborNordesteCategoriesV2',JSON.stringify(customCategories));} if(business.categorySchedules&&typeof business.categorySchedules==='object'){categorySchedules=business.categorySchedules;catalogProjectStorage.setItem('saborNordesteCategorySchedules',JSON.stringify(categorySchedules));}  if(resetAt&&!business.heroImage&&!business.visualSettings?.backgroundImage){visualSettings={...visualSettings,backgroundImage:""};catalogProjectStorage.setItem("assisVisualSettings",JSON.stringify(visualSettings));} catalogProjectStorage.setItem('saborNordesteBusiness', JSON.stringify(business)); if (business.visualSettings && typeof business.visualSettings === 'object') { visualSettings = { ...visualSettings, ...business.visualSettings }; catalogProjectStorage.setItem('assisVisualSettings', JSON.stringify(visualSettings)); } if (typeof business.installAppName === 'string' && business.installAppName.trim()) { installAppName = business.installAppName.trim(); catalogProjectStorage.setItem('assisInstallAppName', JSON.stringify(installAppName)); applyInstallAppName(); } changed = true; }
       storageReviewRemoteReady=data.initialized===false||Array.isArray(data.dishes);
+      if(changed)void saveCatalogPresentation();
+      if(changed)warmCatalogPhotos();
       if (changed) { customCategories.forEach(name=>{if(![...$('#dishCategory').options].some(option=>option.value===name))$('#dishCategory').add(new Option(name,name));}); renderCategoryManager(); updateCategoryScheduleFields(); render(); renderSocialLinks(); applyVisualSettings(); applyFooterSloganSetting(); applyOgPreview(); }
     } catch (error) { console.error('Erro ao carregar dados da planilha:', error); }
   }
   const save = async () => {
+    if(navigator.onLine===false)throw new Error('Conecte-se à internet para alterar o catálogo.');
     const snapshot=structuredClone(dishes);
     const revision=++dishRevision;
     await writeCatalog(snapshot);
@@ -609,7 +647,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
       if(!db)return;
       const tx=db.transaction('photos','readwrite');
       tx.objectStore('photos').put(data,id);
-      tx.onerror=()=>{};
+      await new Promise(resolve=>{tx.oncomplete=tx.onerror=tx.onabort=()=>resolve();});
     }catch(error){/* O navegador pode não permitir armazenamento local. */}
   }
   let activeDriveImages=0;
@@ -619,17 +657,22 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     Object.entries(params).forEach(([key,value])=>url.searchParams.set(key,value));
     return url.href;
   }
+  function warmCatalogPhotos(){
+    if(navigator.onLine===false)return;
+    dishes.forEach(dish=>dishImages(dish).forEach(prioritizeDishImage));
+  }
   function pumpDriveImages(){
     while(activeDriveImages<5&&driveImageQueue.length){
       const id=driveImageQueue.shift();
       activeDriveImages++;
       readDrivePhoto(id).then(async cached=>{
           if(cached?.startsWith('data:image/'))return cached;
-          const response=await fetch(catalogEndpoint('catalogImage',{fileId:id}),{cache:'no-store'});
+          if(navigator.onLine===false)throw new Error('Foto ainda não salva neste aparelho.');
+          const response=await fetchWithTimeout(catalogEndpoint('catalogImage',{fileId:id}),{cache:'no-store'},20000);
           if(!response.ok)throw new Error('Falha ao carregar foto');
           const result=await response.json();
           if(!result.data?.startsWith('data:image/'))throw new Error('Foto indisponível');
-          void writeDrivePhoto(id,result.data);
+          await writeDrivePhoto(id,result.data);
           return result.data;
         }).then(data=>{
           driveImageCache.set(id,data);
@@ -1485,7 +1528,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
   $('#openMaintenanceAccess').addEventListener('click',async()=>{const input=$('#ownerPassword'),error=$('#loginError');if(!await verifyMasterPassword(input.value)){error.textContent='Senha mestre incorreta. Tente novamente.';input.value='';return;}input.value='';error.textContent='';$('#loginDialog').close();updateMaintenanceLoginControls();$('#maintenanceDialog').showModal();});
   $('#maintenanceDialog [data-maintenance-close]').addEventListener('click',()=>$('#maintenanceDialog').close());
   $('#backFromMaintenance').addEventListener('click',()=>{$('#maintenanceDialog').close();$('#loginDialog').showModal();});
-  $('#ownerButton').addEventListener('click',()=>{$('#loginError').textContent='';$('#ownerPassword').value='';$('#loginDialog').showModal();setTimeout(()=>$('#ownerPassword').focus(),50);});
+  $('#ownerButton').addEventListener('click',()=>{if(navigator.onLine===false){toast('Conecte-se à internet para editar o catálogo.');return;}$('#loginError').textContent='';$('#ownerPassword').value='';$('#loginDialog').showModal();setTimeout(()=>$('#ownerPassword').focus(),50);});
   $('#numericKeypad').addEventListener('click',event=>{const key=event.target.closest('[data-key]')?.dataset.key;if(!key)return;const input=$('#ownerPassword');if(key==='clear')input.value='';else if(key==='delete')input.value=input.value.slice(0,-1);else input.value+=key;input.dispatchEvent(new Event('input',{bubbles:true}));$('#loginError').textContent='';});
   function requestPassword(message,validator=verifyOwnerPassword){return new Promise(resolve=>{const dialog=$('#confirmPasswordDialog'),form=$('#confirmPasswordForm'),input=$('#confirmPasswordInput'),error=$('#confirmPasswordError'),keypad=$('#confirmPasswordKeypad'),submitButton=form.querySelector('.primary-button');$('#confirmPasswordMessage').textContent=message;input.value='';error.textContent='';if(!keypad.querySelector('[data-confirm-key="*"]')){const star=document.createElement('button');star.type='button';star.dataset.confirmKey='*';star.textContent='*';star.setAttribute('aria-label','Asterisco');keypad.append(star);}let checking=false;const finish=value=>{form.removeEventListener('submit',submit);dialog.removeEventListener('close',cancel);dialog.close();resolve(value);};const submit=async event=>{event.preventDefault();if(checking)return;checking=true;submitButton.disabled=true;try{if(!await validator(input.value)){error.textContent='Senha incorreta. Tente novamente.';input.value='';return;}finish(input.value);}catch(err){console.error('Falha na verificação remota da senha:',err);error.textContent='Não foi possível verificar a senha. Confira a conexão e tente novamente.';}finally{checking=false;submitButton.disabled=false;}};const cancel=()=>{form.removeEventListener('submit',submit);dialog.removeEventListener('close',cancel);resolve(null);};form.addEventListener('submit',submit);dialog.addEventListener('close',cancel);keypad.onclick=event=>{const key=event.target.closest('[data-confirm-key]')?.dataset.confirmKey;if(!key)return;if(key==='clear')input.value='';else if(key==='delete')input.value=input.value.slice(0,-1);else input.value+=key;error.textContent='';};$('#confirmPasswordDialog [data-password-cancel]').onclick=()=>dialog.close();dialog.showModal();setTimeout(()=>input.focus(),50);});}
   const loginKeypad=$('#numericKeypad');
@@ -3367,12 +3410,8 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
         const next=availabilitySignature();
         if(next!==lastAvailability){lastAvailability=next;render();}
       },15000);
-      if(navigator.onLine!==false){
-        await flushOfflineSync();
-        await retryPendingSheetWrites();
-        await loadFromSheet();
-      void refreshAudioLibrary(true).catch(error=>console.error('Não foi possível carregar os áudios:',error));
-      }
+      document.body.classList.add('catalog-ready');
+      warmCatalogPhotos();
       let liveRefreshTask=null;
       const refreshLiveData=()=>{
         if(navigator.onLine===false||document.hidden||adminDialog.open||$('#foodDialog').open||$('#cartDialog').open||catalogPending||catalogSyncBusy)return Promise.resolve();
@@ -3385,7 +3424,14 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
       window.addEventListener('focus',()=>{renderBusinessHours();void refreshWhatsAppHours();});
       document.addEventListener('visibilitychange',()=>{if(!document.hidden){renderBusinessHours();void refreshWhatsAppHours();}});
       window.addEventListener('focus',()=>{void refreshLiveData();});
-      window.addEventListener('online',()=>{void refreshLiveData();});
+      window.addEventListener('online',()=>{warmCatalogPhotos();void refreshLiveData();});
+      window.addEventListener('offline',()=>{
+        document.querySelectorAll('#adminDialog[open],#loginDialog[open]').forEach(dialog=>dialog.close());
+        toast('Sem internet. O catálogo salvo continua disponível para consulta.');
+      });
+      if(navigator.onLine!==false){
+        void refreshLiveData().then(()=>refreshAudioLibrary(true)).catch(error=>console.error('Falha na atualização:',error));
+      }
       document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refreshLiveData();});
     }finally{document.body.classList.add('catalog-ready');}
   });

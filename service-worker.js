@@ -1,23 +1,24 @@
 'use strict';
 
 const CACHE_PREFIX = 'catalog-template:' + encodeURIComponent(self.registration.scope) + ':';
-const CACHE_NAME = CACHE_PREFIX + 'v42';
+const CACHE_NAME = CACHE_PREFIX + 'v43';
 const CORE_FILES = [
   './',
   './index.html',
   './styles.css?v=300',
   './settings.css?v=274',
-  './app.js?v=catalogo-v401',
+  './app.js?v=catalogo-v402',
   './icon.ico',
   './entrega.png'
 ];
 
 self.addEventListener('install', event => {
-  event.waitUntil(
-    caches.open(CACHE_NAME)
-      .then(cache => Promise.all(CORE_FILES.map(url => cache.add(url).catch(() => null))))
-      .then(() => self.skipWaiting())
-  );
+  event.waitUntil((async()=>{
+    const cache=await caches.open(CACHE_NAME);
+    const requests=CORE_FILES.map(url=>new Request(new URL(url,self.registration.scope),{cache:'reload'}));
+    await cache.addAll(requests);
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener('activate', event => {
@@ -90,21 +91,30 @@ self.addEventListener('fetch', event => {
   const cacheableImage = request.destination === 'image';
   if (!sameOrigin && !cacheableImage) return;
   if (request.mode === 'navigate') {
-    const network = fetch(request).then(response => {
-      if (response.ok) {
-        const copy = response.clone();
-        caches.open(CACHE_NAME).then(cache => Promise.all([cache.put('./index.html', copy.clone()), cache.put('./', copy)]));
+    const network=(async()=>{
+      const response=await fetch(request);
+      if(response.ok && requestUrl.href.startsWith(self.registration.scope)){
+        const cache=await caches.open(CACHE_NAME);
+        try{await Promise.all([cache.put('./index.html',response.clone()),cache.put('./',response.clone())]);}catch(error){/* A resposta online continua disponível. */}
       }
+      if(!response.ok)throw new Error('Página indisponível');
       return response;
-    });
-    event.respondWith(network.catch(async () => {
-      const cache = await caches.open(CACHE_NAME);
-      return (await cache.match('./index.html')) || (await cache.match('./')) || (await cache.match(request, {ignoreSearch:true}));
-    }));
+    })();
+    event.waitUntil(network.then(()=>undefined).catch(()=>undefined));
+    event.respondWith((async()=>{
+      const cache=await caches.open(CACHE_NAME);
+      const cached=(await cache.match('./index.html'))||(await cache.match('./'));
+      if(!cached){try{return await network;}catch(error){return Response.error();}}
+      let timer;
+      try{
+        return await Promise.race([network,new Promise(resolve=>{timer=setTimeout(()=>resolve(cached),1800);})]);
+      }catch(error){return cached;}
+      finally{clearTimeout(timer);}
+    })());
     return;
   }
   event.respondWith(caches.open(CACHE_NAME).then(async cache => {
-    const cached = (await cache.match(request)) || (await cache.match(request, {ignoreSearch:true}));
+    const cached = await cache.match(request);
     if (cached) return cached;
     try {
       const response = await fetch(request);
