@@ -639,16 +639,12 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
   function render(){
     applyMonthlyTheme();
     const hero=$('.hero');
-    const hasBusinessName=Boolean(String(business.name||'').trim())&&String(business.name).trim().toLocaleLowerCase('pt-BR')!=='sua empresa';
-    document.title=hasBusinessName?`${business.name} | Vitrine Digital`:'Vitrine Digital';
+    document.title=business.name?`${business.name} | Vitrine Digital`:'Vitrine Digital';
     hero.classList.toggle('has-custom-image',Boolean(business.heroImage));
     updateHeroPhoto(business.heroImage,Number(business.heroPositionX??50),Number(business.heroPosition??50),Number(business.heroZoom??100));
     hero.style.backgroundImage=business.heroImage?'none':business.resetAt?'none':'';
     $('#businessName').innerHTML=esc(business.name).replace(/\s+/, '<br><em>')+'</em>';
-    $('#businessName').hidden=!hasBusinessName;
-    $('#businessPlaceholderQr').hidden=hasBusinessName;
     $('.brand p').textContent=business.tagline;
-    $('.brand p').hidden=!hasBusinessName||!business.tagline;
     const address=$('#businessAddress');
     address.textContent=business.address||'';
     address.hidden=!business.address||visualSettings.footerAddressEnabled===false;
@@ -1475,7 +1471,6 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
   $('#loginForm').addEventListener('submit',async event=>{event.preventDefault();const input=$('#ownerPassword'),enteredPassword=input.value,error=$('#loginError');error.textContent='';try{if(pendingConfigAccess){if(!await verifyMasterPassword(enteredPassword)){error.textContent='Senha mestre incorreta. Tente novamente.';input.value='';return;}ownerPassword=enteredPassword;pendingConfigAccess=false;$('#loginDialog').close();openAdmin();document.querySelectorAll('.tab').forEach(tab=>tab.classList.toggle('active',tab.dataset.tab==='config'));document.querySelectorAll('.admin-panel').forEach(panel=>panel.hidden=panel.id!=='panel-config');fillConfigForm();return;}if(!await verifyOwnerPassword(enteredPassword)){error.textContent='Senha incorreta. Tente novamente.';return;}ownerPassword=enteredPassword;$('#loginDialog').close();openAdmin();}catch(err){console.error('Falha no login do proprietário:',err);error.textContent='Não foi possível verificar a senha. Confira a conexão e tente novamente.';}});
   const qrDialog=$('#qrDialog');
   $('#qrLaunch').addEventListener('click',()=>qrDialog.showModal());
-  $('#businessPlaceholderQr').addEventListener('click',()=>qrDialog.showModal());
   $('#qrBack').addEventListener('click',()=>qrDialog.close());
   $('#qrImage').addEventListener('error',()=>{$('#qrImage').hidden=true;$('#qrUnavailable').hidden=false;});
   $('#qrImage').addEventListener('load',()=>{$('#qrImage').hidden=false;$('#qrUnavailable').hidden=true;});
@@ -3492,9 +3487,9 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
       let connectionAttempt=0, connectionBusy=false;
       const requireConnection=(checking=false)=>{
         document.body.classList.remove('catalog-online');
-        gate.hidden=checking;
-        gateTitle.textContent=checking?'':'Vitrine sem conexão';
-        gateMessage.textContent=checking?'':(navigator.onLine===false?'Conecte-se à internet para abrir a vitrine.':catalogConnectionFailure||'Não foi possível conectar à vitrine. Tente novamente.');
+        gate.hidden=false;
+        gateTitle.textContent=checking?'Conectando à vitrine':'Vitrine sem conexão';
+        gateMessage.textContent=checking?'Aguarde enquanto verificamos a conexão com a internet.':(navigator.onLine===false?'Conecte-se à internet para abrir a vitrine.':catalogConnectionFailure||'Não foi possível conectar à vitrine. Tente novamente.');
         gateRetry.hidden=checking;
         if(!checking){
           document.querySelectorAll('dialog[open]').forEach(dialog=>dialog.close());
