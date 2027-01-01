@@ -727,13 +727,14 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     const hero=$('.hero'),photo=$('#heroPhoto');
     const hasImage=Boolean(source);
     hero.classList.toggle('has-custom-image',hasImage);
-    photo.hidden=!hasImage;
-    if(hasImage&&photo.getAttribute('src')!==source)photo.src=source;
-    photo.style.objectPosition=`${x}% ${y}%`;
-    photo.style.transform=`scale(${Math.max(1,Math.min(200,zoom))/100})`;
+    const displayedSource=source||'capa-compartilhamento.jpg';
+    photo.hidden=false;
+    if(photo.getAttribute('src')!==displayedSource)photo.src=displayedSource;
+    photo.style.objectPosition=hasImage?`${x}% ${y}%`:'center';
+    photo.style.transform=hasImage?`scale(${Math.max(1,Math.min(200,zoom))/100})`:'none';
     photo.style.objectFit='cover';
     const transparency=Math.min(100,Math.max(0,Number(heroTransparencyPreview??business.heroTransparency)||0));
-    photo.style.opacity=String((100-transparency)/100);
+    photo.style.opacity=hasImage?String((100-transparency)/100):'1';
     const background=$('#heroBackgroundPhoto');
     const backgroundSource=business.heroBackgroundImage||'';
     background.hidden=!backgroundSource;
@@ -3488,6 +3489,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
       const requireConnection=(checking=false)=>{
         document.body.classList.remove('catalog-online');
         gate.hidden=false;
+        gate.classList.toggle('is-checking',checking);
         gateTitle.textContent=checking?'Conectando à vitrine':'Vitrine sem conexão';
         gateMessage.textContent=checking?'Aguarde enquanto verificamos a conexão com a internet.':(navigator.onLine===false?'Conecte-se à internet para abrir a vitrine.':catalogConnectionFailure||'Não foi possível conectar à vitrine. Tente novamente.');
         gateRetry.hidden=checking;
