@@ -391,31 +391,80 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
   let pendingSheetRetryBusy=false;
   async function retryPendingSheetWrites(){if(pendingSheetRetryBusy||navigator.onLine===false||!API_URL)return;const writes=Object.values(readPendingSheetWrites()).filter(item=>item?.endpoint===API_URL);if(!writes.length)return;pendingSheetRetryBusy=true;try{for(const item of writes){if(item.payload)await syncToSheet(item.payload);else if(item.action==='saveBusiness')await syncToSheet({action:'saveBusiness',business});else if(item.action==='saveOwnerInformation'){let information={};try{information=JSON.parse(catalogProjectStorage.getItem('assisOwnerInformation')||'{}');}catch(error){}await syncToSheet({action:'saveOwnerInformation',information:{notes:information.notes||'',email:information.email||'',github:information.github||'',scriptUrl:information.scriptUrl||''}});}}}finally{pendingSheetRetryBusy=false;}}
   window.addEventListener('online',()=>{void retryPendingSheetWrites();});
-  async function syncToSheet(payload) {
-    if(navigator.onLine===false){toast('Conecte-se à internet para salvar alterações.');return false;}
-    if(!catalogBackendReady){toast("Apps Script ainda não validado.");return false;}
-    if (!API_URL)return false;
+  let sheetSaveQueue=Promise.resolve(),sheetSaveCount=0,lastSheetSaveError='';
+  function showOwnerSendStatus(message,state){
+    const dialog=document.getElementById('adminDialog');
+    if(!dialog?.open)return;
+    let status=document.getElementById('ownerSendStatus');
+    if(!status){
+      status=document.createElement('p');status.id='ownerSendStatus';
+      status.className='owner-send-status';status.setAttribute('role','status');
+      status.setAttribute('aria-live','polite');
+      (dialog.querySelector('.dialog-body')||dialog).prepend(status);
+    }
+    status.dataset.state=state;status.textContent=message;status.hidden=false;
+    clearTimeout(showOwnerSendStatus.timer);
+    if(state==='saved')showOwnerSendStatus.timer=setTimeout(()=>{status.hidden=true;},6000);
+  }
+  function syncToSheet(payload){
+    const snapshot=structuredClone(payload);
+    if(snapshot.business)snapshot.business={...snapshot.business,categories:[...customCategories],categorySchedules:structuredClone(categorySchedules),visualSettings:structuredClone(visualSettings)};
+    sheetSaveCount++;showOwnerSendStatus('Enviando para o Google Drive e a planilha…','sending');
+    const task=sheetSaveQueue.then(()=>sendSheetUpdate(snapshot));
+    sheetSaveQueue=task.catch(()=>false);
+    return task.catch(error=>{console.error('Falha ao salvar:',error);return false;}).then(saved=>{
+      sheetSaveCount--;
+      if(sheetSaveCount)showOwnerSendStatus('Enviando para o Google Drive e a planilha…','sending');
+      else showOwnerSendStatus(saved?'Salvo na planilha.':(lastSheetSaveError||'Não foi possível confirmar o salvamento. Verifique a conexão e tente novamente.'),saved?'saved':'error');
+      return saved;
+    });
+  }
+  async function sendSheetUpdate(payload){
+    lastSheetSaveError='';
+    if(navigator.onLine===false||!API_URL){lastSheetSaveError='Conecte-se à internet para salvar na planilha.';return false;}
     const endpoint=API_URL;
-    try {
+    try{
+      if(!catalogBackendReady){
+        const check=await fetchWithTimeout(endpoint,{cache:'no-store'},15000);
+        const data=await check.json();
+        if(!check.ok||data.catalogProtocol!=='assis-catalog-v1')throw new Error('Apps Script indisponível ou incompatível.');
+        catalogBackendReady=true;
+      }
       const resetAt=Number(catalogProjectStorage.getItem('saborNordesteResetAt'))||Number(business.resetAt)||0;
       const revision='business_'+Date.now()+'_'+Math.random().toString(36).slice(2);
-      if(payload.business)payload={...payload,revision,business:{...payload.business,resetAt,categories:[...customCategories],categorySchedules:structuredClone(categorySchedules),visualSettings:{...visualSettings}}};
+      if(payload.business)payload={...payload,revision,business:{...payload.business,resetAt,configSaveRevision:revision}};
       else payload={...payload,revision};
       markSheetWritePending(payload,endpoint,revision);
-      await fetchWithTimeout(endpoint,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(payload)},30000);
+      let postError=null;
+      try{await fetchWithTimeout(endpoint,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(payload)},30000);}
+      catch(error){postError=error;}
       const statusUrl=new URL(endpoint);statusUrl.searchParams.set('action','catalogStatus');statusUrl.searchParams.set('revision',revision);
-      for(let attempt=0;attempt<120;attempt++){
-        const response=await fetchWithTimeout(statusUrl.href,{cache:'no-store'},15000);
-        if(!response.ok)throw new Error('Não foi possível confirmar a gravação na planilha.');
-        const status=await response.json();
-        if(status.status==='ok'){clearSheetWritePending(payload.action,endpoint,revision);notifyOwnerMobilePreview();return true;}
-        if(status.status==='error'||status.status==='invalid')throw new Error(status.message||'Falha ao gravar na planilha.');
+      const deadline=Date.now()+(postError?30000:120000);
+      for(let attempt=0;Date.now()<deadline;attempt++){
+        let status=null;
+        try{
+          const response=await fetchWithTimeout(statusUrl.href,{cache:'no-store'},12000);
+          if(response.ok)status=await response.json();
+        }catch(error){/* A confirmação pode ficar temporariamente indisponível. */}
+        if(status?.status==='ok'){clearSheetWritePending(payload.action,endpoint,revision);notifyOwnerMobilePreview();return true;}
+        if(status?.status==='error')throw new Error(status.message||'Falha ao gravar na planilha.');
+        if(payload.action==='saveBusiness'&&attempt%4===2){
+          try{
+            const response=await fetchWithTimeout(endpoint,{cache:'no-store'},12000);
+            const data=await response.json();
+            if(response.ok&&data.business?.configSaveRevision===revision){
+              clearSheetWritePending(payload.action,endpoint,revision);notifyOwnerMobilePreview();return true;
+            }
+          }catch(error){/* Continua consultando a confirmação. */}
+        }
         await new Promise(resolve=>setTimeout(resolve,1000));
       }
-      throw new Error('A planilha não confirmou a gravação a tempo.');
-    } catch (error) {
-      console.error('Erro ao enviar dados para a planilha:', error);
-      toast(error instanceof TypeError?'Não foi possível conectar à planilha. Verifique a internet.':(error.message||'Não foi possível confirmar o salvamento na planilha.'));
+      throw postError||new Error('A planilha não confirmou a gravação a tempo.');
+    }catch(error){
+      console.error('Erro ao enviar dados para a planilha:',error);
+      lastSheetSaveError=error instanceof TypeError||error.name==='AbortError'
+        ?'Não foi possível conectar ao Apps Script. Confira a internet e tente novamente.'
+        :(error.message||'Não foi possível confirmar o salvamento.');
       return false;
     }
   }
@@ -1195,6 +1244,10 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
   }else{adminVoiceButton.addEventListener('click',()=>{adminVoiceStatus.hidden=false;adminVoiceStatus.textContent='A busca por voz não é compatível com este navegador. Você pode digitar sua busca.';});}
   function openAdmin(){if(isOwnerMobilePreview)ownerPreviewDraft=null;renderAdmin();$('#adminDialog').showModal();startOwnerMobilePreview();void migrateLegacyCatalogPhotos();}
   const adminDialog = $('#adminDialog');
+  adminDialog.addEventListener('close',()=>{
+    const status=document.getElementById('ownerSendStatus');
+    if(status)status.hidden=true;
+  });
   const dishFormNode=$('#dishForm'),dishFormHome=document.createElement('div');dishFormHome.className='dish-form-home';dishFormNode.before(dishFormHome);
   const dishEditDialog=document.createElement('dialog');dishEditDialog.id='dishEditDialog';dishEditDialog.className='dialog dish-edit-dialog';dishEditDialog.innerHTML='<button type="button" class="close-button" data-close-dish-editor aria-label="Fechar">×</button><div class="dialog-body"><span class="eyebrow dark">PRODUTOS CADASTRADOS</span><h2>Editar produto ou serviço</h2><p id="dishEditLockHint" class="dish-edit-lock-hint">Os campos estão protegidos contra alterações acidentais.</p><button id="unlockDishEdit" class="list-unlock-button" type="button" aria-pressed="false">Desproteger alterações</button></div>';
   const dishEditBody=dishEditDialog.querySelector('.dialog-body');adminDialog.append(dishEditDialog);
@@ -2102,6 +2155,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     event.preventDefault();
     if(configSaveBusy)return;
     configSaveBusy=true;
+    showOwnerSendStatus('Preparando configurações para envio…','sending');
     const saveButtons=[...configPanel.querySelectorAll('.form-actions .primary-button, .brand-appearance-actions .primary-button')];
     const disabledBefore=saveButtons.map(button=>button.disabled);
     saveButtons.forEach(button=>button.disabled=true);
@@ -2115,8 +2169,8 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     visualSettings.page=$('#configPageColor').value||visualDefaults.page;
     const heroFile=$('#editHeroImage').files[0],backgroundFile=$('#visualBackgroundImage').files[0];
     try{
-      if(backgroundFile){if(backgroundFile.size>8*1024*1024){toast('A imagem deve ter até 8 MB.');return;}visualSettings.backgroundImage=await compactImage(backgroundFile);}
-      if(heroFile){if(heroFile.size>8*1024*1024){toast('A imagem deve ter até 8 MB.');return;}business={...business,heroImage:heroImageDraft||await compactImage(heroFile,1600,0.86)};heroImageDraft=business.heroImage;visualSettings.backgroundImage=business.heroImage;}
+      if(backgroundFile){if(backgroundFile.size>8*1024*1024){showOwnerSendStatus('A imagem deve ter até 8 MB.','error');return;}visualSettings.backgroundImage=await compactImage(backgroundFile);}
+      if(heroFile){if(heroFile.size>8*1024*1024){showOwnerSendStatus('A imagem deve ter até 8 MB.','error');return;}business={...business,heroImage:heroImageDraft||await compactImage(heroFile,1600,0.86)};heroImageDraft=business.heroImage;visualSettings.backgroundImage=business.heroImage;}
       if(heroImageRemovedDraft)business={...business,heroImage:'',heroPositionX:50,heroPosition:50,heroZoom:100};
       business={...business,name:$('#editBusinessName').value.trim(),tagline:$('#editTagline').value.trim(),ogTitle:$('#editBusinessName').value.trim(),installAppName,heroPositionX:Number($('#heroPositionX').value),heroPosition:Number($('#heroPosition').value),heroZoom:Number($('#heroZoom').value),heroFit:business.heroFit||'cover',heroTransparency:Number($('#heroTransparency').value),heroOverlayImage:'',visualSettings:{...visualSettings}};
       heroOverlayDraft='';heroOverlayRemoved=false;
@@ -2124,13 +2178,14 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
       catalogProjectStorage.setItem('assisVisualSettings',JSON.stringify(visualSettings));
         heroImageEditPending=false;
        heroImageRemovedDraft=false;
-       applyVisualSettings();applyFooterSloganSetting();fillVisualForm();render();renderSocialLinks();
        const saved=await syncToSheet({action:'saveBusiness',business});
        if(!saved)return;
+       try{applyVisualSettings();applyFooterSloganSetting();fillVisualForm();render();renderSocialLinks();}
+       catch(error){console.error('Configurações salvas; falha ao atualizar a prévia:',error);}
        toast('Configurações salvas na planilha.');
        closeOwnerPanelAfterSave();
        if(returnToHero)window.scrollTo({top:0,behavior:'smooth'});
-    }catch(error){console.error('Não foi possível salvar as configurações:',error);toast(error.message||'Não foi possível salvar as configurações.');}
+    }catch(error){console.error('Não foi possível salvar as configurações:',error);showOwnerSendStatus(error.message||'Não foi possível salvar as configurações.','error');}
     finally{configSaveBusy=false;saveButtons.forEach((button,index)=>button.disabled=disabledBefore[index]);}
   });
   document.querySelectorAll('#panel-visual input[type="color"]').forEach(input=>input.addEventListener('input',()=>{input.style.backgroundColor=input.value;}));
@@ -2535,12 +2590,13 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
       return;
     }
     $('#editWhatsapp').setCustomValidity('');
+    showOwnerSendStatus('Preparando envio para o Google Drive e a planilha…','sending');
     const file = $('#editHeroImage').files[0];
     try {
       let newHeroImage = heroImageRemovedDraft?'':business.heroImage;
       if (file) {
         if (file.size > 8 * 1024 * 1024) {
-          toast('A imagem deve ter até 8 MB.');
+          showOwnerSendStatus('A imagem deve ter até 8 MB.','error');
           return;
         }
         newHeroImage = heroImageDraft || await compactImage(file,1600,0.86);
@@ -2548,14 +2604,14 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
       const deliveryFile=$('#editDeliveryImage').files[0];
       let newDeliveryImage=deliveryImageDraft||business.deliveryImage||'entrega.png';
       if(deliveryFile||newDeliveryImage.startsWith('data:image/')){
-        if(deliveryFile&&deliveryFile.size>8*1024*1024){toast('A imagem de entrega deve ter até 8 MB.');return;}
+        if(deliveryFile&&deliveryFile.size>8*1024*1024){showOwnerSendStatus('A imagem de entrega deve ter até 8 MB.','error');return;}
         const imageData=deliveryImageDraft.startsWith('data:image/')?deliveryImageDraft:deliveryFile?await compactDeliveryImage(deliveryFile):newDeliveryImage;
         newDeliveryImage=await uploadDeliveryImageToDrive(imageData);
       }
       const mapFile=$('#editMapImage').files[0];
       let newMapImage=mapImageDraft||resolveMapImage(business.mapImage);
       if(mapFile||newMapImage.startsWith('data:image/')){
-        if(mapFile&&mapFile.size>8*1024*1024){toast('A imagem do mapa deve ter até 8 MB.');return;}
+        if(mapFile&&mapFile.size>8*1024*1024){showOwnerSendStatus('A imagem do mapa deve ter até 8 MB.','error');return;}
         const imageData=mapImageDraft.startsWith('data:image/')?mapImageDraft:mapFile?await compactDeliveryImage(mapFile):newMapImage;
         newMapImage=await uploadDeliveryImageToDrive(imageData);
       }
@@ -2599,14 +2655,13 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
       heroTransparencyPreview=null;
       catalogProjectStorage.setItem('saborNordesteBusiness', JSON.stringify(business));
       setIdentityEditing(false);
-      applyOgPreview();
-      render();
       if(!await syncToSheet({ action: 'saveBusiness', business }))return;
+      try{applyOgPreview();render();}catch(error){console.error('Falha ao atualizar a prévia:',error);}
       toast('Configurações salvas na planilha.');
       closeOwnerPanelAfterSave();
     } catch (error) {
       console.error('Não foi possível salvar as configurações:', error);
-      toast(error.message||'Não foi possível salvar as configurações.');
+      showOwnerSendStatus(error.message||'Não foi possível salvar as configurações.','error');
     }
   });
   $('#removeHeroImage').addEventListener('click', async () => {
