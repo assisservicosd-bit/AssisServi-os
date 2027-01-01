@@ -38,10 +38,12 @@ const catalogRawStorage = (() => {
 const catalogActiveUrl = catalogRawStorage.getItem(catalogStorageRoot + 'assisMaintenanceApiUrl') || CATALOG_PROJECT_URL;
 const catalogDataRoot = 'catalog:v1:' + encodeURIComponent(catalogActiveUrl) + ':';
 const catalogStorageKey = key => (['assisMaintenanceApiUrl','assisLastFixedApiUrl'].includes(key) ? catalogStorageRoot : catalogDataRoot) + key;
+const catalogSessionStorage = new Map();
+const persistentPreferences = new Set(['assisMaintenanceApiUrl','assisLastFixedApiUrl']);
 const catalogProjectStorage = {
-  getItem: key => catalogRawStorage.getItem(catalogStorageKey(key)),
-  setItem: (key, value) => catalogRawStorage.setItem(catalogStorageKey(key), value),
-  removeItem: key => catalogRawStorage.removeItem(catalogStorageKey(key))
+  getItem: key => persistentPreferences.has(key) ? catalogRawStorage.getItem(catalogStorageKey(key)) : (catalogSessionStorage.get(key) ?? null),
+  setItem: (key, value) => persistentPreferences.has(key) ? catalogRawStorage.setItem(catalogStorageKey(key), value) : catalogSessionStorage.set(key, String(value)),
+  removeItem: key => persistentPreferences.has(key) ? catalogRawStorage.removeItem(catalogStorageKey(key)) : catalogSessionStorage.delete(key)
 };
 const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUrl);
 (() => {
@@ -57,6 +59,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     return;
   }
   let catalogBackendReady = false;
+  let catalogConnectionFailure='';
   let geminiConfigured = false;
   const MAINTENANCE_API_KEY = 'assisMaintenanceApiUrl';
   // Uma mudança da URL principal encerra a seleção antiga de manutenção.
@@ -115,93 +118,10 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
   $('#takePhoto').addEventListener('click',()=>$('#dishCameraInput').click());
   const read = (key, fallback) => { try { const value = catalogProjectStorage.getItem(key); return value === null ? fallback : JSON.parse(value); } catch (error) { console.error('Falha ao ler dados salvos:', error); return fallback; } };
   let dishes = read('saborNordesteDishes', []);
-  let catalogDbPromise;
-  function openCatalogDB(){
-    if(!catalogDbPromise){
-      catalogDbPromise=new Promise((resolve,reject)=>{
-        if(!window.indexedDB){reject(new Error('IndexedDB indisponível'));return;}
-        const request=indexedDB.open(catalogProjectDb('saborNordesteCatalog'),1);
-        let abandoned=false;
-        const openTimer=setTimeout(()=>{abandoned=true;reject(new Error('Armazenamento local indisponível'));},4000);
-        request.onblocked=()=>{clearTimeout(openTimer);abandoned=true;reject(new Error('Armazenamento local ocupado'));};
-        request.onupgradeneeded=()=>request.result.createObjectStore('catalog');
-        request.onerror=()=>{clearTimeout(openTimer);reject(request.error);};
-        request.onsuccess=()=>{
-          clearTimeout(openTimer);
-          const db=request.result;
-          if(abandoned){db.close();return;}
-          db.onversionchange=()=>{db.close();catalogDbPromise=null;};
-          resolve(db);
-        };
-      }).catch(error=>{catalogDbPromise=null;throw error;});
-    }
-    return catalogDbPromise;
-  }
-  async function readCatalog(){
-    const db=await openCatalogDB();
-    return new Promise((resolve,reject)=>{
-      const tx=db.transaction('catalog','readonly'),request=tx.objectStore('catalog').get('dishes');
-      tx.oncomplete=()=>resolve(request.result);
-      tx.onerror=tx.onabort=()=>reject(tx.error||request.error);
-    });
-  }
-  async function writeCatalog(items){
-    const db=await openCatalogDB();
-    return new Promise((resolve,reject)=>{
-      const tx=db.transaction('catalog','readwrite');
-      tx.objectStore('catalog').put(items,'dishes');
-      tx.oncomplete=()=>resolve();
-      tx.onerror=tx.onabort=()=>reject(tx.error||new Error('Falha ao gravar catálogo'));
-    });
-  }
-  async function readCatalogPresentation(){
-    try{
-      const db=await openCatalogDB();
-      return await new Promise((resolve,reject)=>{
-        const tx=db.transaction('catalog','readonly'),request=tx.objectStore('catalog').get('presentation');
-        tx.oncomplete=()=>resolve(request.result||null);
-        tx.onerror=tx.onabort=()=>reject(tx.error||request.error);
-      });
-    }catch(error){return null;}
-  }
-  async function saveCatalogPresentation(){
-    try{
-      const snapshot=structuredClone({business,customCategories,categorySchedules,specialCategoryName,visualSettings});
-      const db=await openCatalogDB();
-      await new Promise((resolve,reject)=>{
-        const tx=db.transaction('catalog','readwrite');
-        tx.objectStore('catalog').put(snapshot,'presentation');
-        tx.oncomplete=()=>resolve();
-        tx.onerror=tx.onabort=()=>reject(tx.error);
-      });
-    }catch(error){console.warn("Não foi possível guardar a aparência para uso offline.",error);}
-  }
-  async function initializeCatalog(){
-    try{
-      let localReadTimer;
-      let stored,presentation;
-      try{
-        [stored,presentation]=await Promise.race([Promise.all([readCatalog(),readCatalogPresentation()]),new Promise((_,reject)=>{localReadTimer=setTimeout(()=>reject(new Error('Leitura local demorou demais')),5000);})]);
-      }finally{clearTimeout(localReadTimer);}
-      if(presentation&&!hasPendingSheetWrite('saveBusiness')){
-        if(presentation.business)business={...defaultBusiness,...presentation.business};
-        if(Array.isArray(presentation.customCategories))customCategories=presentation.customCategories;
-        if(presentation.categorySchedules)categorySchedules=presentation.categorySchedules;
-        if(presentation.specialCategoryName){specialCategoryName=presentation.specialCategoryName;fixedCategories[3]=specialCategoryName;}
-        if(presentation.visualSettings)visualSettings={...visualDefaults,...presentation.visualSettings};
-      }
-      const hadSavedCatalog=Array.isArray(stored)||catalogProjectStorage.getItem('saborNordesteDishes')!==null;
-      if(Array.isArray(stored))dishes=stored;
-      else if(catalogProjectStorage.getItem('saborNordesteDishes')!==null)await writeCatalog(dishes);
-      if(Array.isArray(stored)||catalogProjectStorage.getItem('saborNordesteDishes')!==null){
-        catalogProjectStorage.removeItem('saborNordesteDishes');
-      }
-      if(ensureDishCodes()){
-        await writeCatalog(dishes);
-        if(hadSavedCatalog)await save();
-      }
-    }catch(error){console.error('Não foi possível abrir o catálogo local:',error);}
-  }
+  // O catálogo é mantido apenas na memória desta sessão e vem da planilha.
+  async function writeCatalog(){}
+  async function saveCatalogPresentation(){}
+  async function initializeCatalog(){}
   // A chave nova elimina categorias antigas predefinidas sem apagar as criadas daqui em diante.
   let customCategories = read('saborNordesteCategoriesV2', []);
   let specialCategoryName = read('saborNordesteSpecialCategoryName', '');
@@ -448,7 +368,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     dishSyncQueue=task.catch(error=>{
       lastCatalogSyncError=error.message||'Falha de conexao';
       console.error('Falha ao sincronizar fotos com o Drive:',error);
-      toast('Catálogo salvo neste aparelho. Sincronização pendente: '+error.message);
+      toast('Não foi possível confirmar o catálogo na planilha: '+error.message);
       return false;
     }).finally(()=>{catalogSyncBusy--;});
     return dishSyncQueue;
@@ -473,44 +393,10 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
   let pendingSheetRetryBusy=false;
   async function retryPendingSheetWrites(){if(pendingSheetRetryBusy||navigator.onLine===false||!API_URL)return;const writes=Object.values(readPendingSheetWrites()).filter(item=>item?.endpoint===API_URL);if(!writes.length)return;pendingSheetRetryBusy=true;try{for(const item of writes){if(item.action==='saveBusiness')await syncToSheet({action:'saveBusiness',business});else if(item.action==='saveOwnerInformation'){let information={};try{information=JSON.parse(catalogProjectStorage.getItem('assisOwnerInformation')||'{}');}catch(error){}await syncToSheet({action:'saveOwnerInformation',information:{notes:information.notes||'',email:information.email||'',github:information.github||'',scriptUrl:information.scriptUrl||''}});}}}finally{pendingSheetRetryBusy=false;}}
   window.addEventListener('online',()=>{void retryPendingSheetWrites();});
-  function queueOfflineSync(action,payload){
-    const queue=read('saborNordesteOfflineQueue',[]).filter(item=>item?.action!==action);
-    queue.push({action,payload,timestamp:Date.now()});
-    catalogProjectStorage.setItem('saborNordesteOfflineQueue',JSON.stringify(queue));
-  }
-  let offlineSyncBusy=false;
-  async function flushOfflineSync(){
-    if(!navigator.onLine||offlineSyncBusy)return;
-    const queue=read('saborNordesteOfflineQueue',[]);
-    if(!queue.length)return;
-    offlineSyncBusy=true;
-    const remaining=[];
-    try{
-      for(const item of queue){
-        try{
-          let synced=false;
-          if(item.action==='saveCatalog'&&Array.isArray(item.payload?.dishes)){
-            const snapshot=item.payload.dishes;
-            const revision=++dishRevision;
-            await writeCatalog(snapshot);
-            dishes=snapshot;
-            markCatalogPending(true);
-            synced=await queueCatalogSync(snapshot,revision);
-          }else if(item.action==='saveBusiness'&&item.payload?.business){
-            synced=await syncToSheet({action:'saveBusiness',business:item.payload.business});
-          }
-          if(!synced)remaining.push(item);
-        }catch(error){console.error('Falha ao sincronizar alteração offline:',error);remaining.push(item);}
-      }
-      catalogProjectStorage.setItem('saborNordesteOfflineQueue',JSON.stringify(remaining));
-      if(!remaining.length){toast('Internet reconectada! Alterações sincronizadas com sucesso.');void loadFromSheet();}
-    }finally{offlineSyncBusy=false;}
-  }
-  window.addEventListener('online',()=>{void flushOfflineSync();});
   async function syncToSheet(payload) {
     if(navigator.onLine===false){toast('Conecte-se à internet para salvar alterações.');return false;}
-    if(!catalogBackendReady){if(payload.action==='saveBusiness')queueOfflineSync('saveBusiness',{business:payload.business||business});toast("Apps Script ainda não validado.");return false;}
-    if (!API_URL){if(payload.action==='saveBusiness')queueOfflineSync('saveBusiness',{business:payload.business||business});return false;}
+    if(!catalogBackendReady){toast("Apps Script ainda não validado.");return false;}
+    if (!API_URL)return false;
     const endpoint=API_URL;
     try {
       const resetAt=Number(catalogProjectStorage.getItem('saborNordesteResetAt'))||Number(business.resetAt)||0;
@@ -531,8 +417,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
       throw new Error('A planilha não confirmou a gravação a tempo.');
     } catch (error) {
       console.error('Erro ao enviar dados para a planilha:', error);
-      if(payload.action==='saveBusiness')queueOfflineSync('saveBusiness',{business:payload.business||business});
-      toast('Salvo neste aparelho; a sincronização com a planilha será tentada novamente.');
+      toast('Não foi possível confirmar o salvamento na planilha. Verifique a conexão.');
       return false;
     }
   }
@@ -573,8 +458,8 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     if(state==='error'){const retry=document.createElement('button');retry.type='button';retry.className='text-button';retry.textContent='Tentar novamente';retry.onclick=()=>{void loadFromSheet();};notice.append(retry);}
   }
   async function loadFromSheet() {
+    catalogConnectionFailure='';
     if(!dishes.length)catalogConnectionStatus('loading');
-    if(read('saborNordesteOfflineQueue',[]).length){try{await flushOfflineSync();}catch(error){console.warn('Sincronização pendente:',error);} if(!dishes.length)catalogConnectionStatus('error');return false;}
     if (!API_URL){if(!dishes.length)catalogConnectionStatus('error');return false;}
     const startingDishRevision=dishRevision;
     try {
@@ -587,6 +472,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
       }finally{clearTimeout(readTimer);}
       if (data.catalogProtocol !== 'assis-catalog-v1') {
         catalogBackendReady=false;
+        catalogConnectionFailure='A planilha respondeu com uma versão incompatível. O proprietário precisa conferir a publicação do Apps Script.';
         toast('Apps Script incompatível. Publique o script.txt deste modelo.');
         throw new Error('Versão incompatível do catálogo.');
       }
@@ -600,9 +486,9 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
       const localResetAt=Number(catalogProjectStorage.getItem('saborNordesteResetAt'))||0;
       if(remoteResetAt>localResetAt){
         ['saborNordesteDishes','saborNordesteBusiness','saborNordesteCategoriesV2','saborNordesteCategorySchedules','saborNordesteCatalogPending','saborNordestePendingSheetWritesV1','saborNordesteOwnerPassword','assisVisualSettings','assisInstallAppName','assisHideInstallPrompt','assisTheme'].forEach(key=>catalogProjectStorage.removeItem(key));
-        try{indexedDB.deleteDatabase(catalogProjectDb('saborNordesteCatalog'));indexedDB.deleteDatabase(catalogProjectDb('saborNordesteDrivePhotos'));}catch(error){}
+        dishes=[];business={...defaultBusiness};customCategories=[];categorySchedules={};
+        visualSettings={...visualDefaults};
         catalogProjectStorage.setItem('saborNordesteResetAt',String(remoteResetAt));
-        location.reload();return;
       }
       if (data.initialized === false && !catalogPending) { dishes = []; void writeCatalog(dishes).catch(error=>console.warn("Catálogo disponível nesta sessão sem cache local.",error)); changed = true; }
       else if (!catalogPending && dishRevision===startingDishRevision && Array.isArray(data.dishes)) { dishes = data.dishes; const assignedCodes=ensureDishCodes(); void writeCatalog(dishes).catch(error=>console.warn("Catálogo disponível nesta sessão sem cache local.",error)); if(assignedCodes){dishRevision++;markCatalogPending(true);queueCatalogSync(structuredClone(dishes),dishRevision);} changed = true; }
@@ -614,7 +500,15 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
       if (changed) { customCategories.forEach(name=>{if(![...$('#dishCategory').options].some(option=>option.value===name))$('#dishCategory').add(new Option(name,name));}); render(); renderCategoryManager(); updateCategoryScheduleFields(); renderSocialLinks(); applyVisualSettings(); applyFooterSloganSetting(); applyOgPreview(); }
       catalogConnectionStatus(null);
       return true;
-    } catch (error) { console.error('Erro ao carregar dados da planilha:', error); if(!dishes.length)catalogConnectionStatus('error'); return false; }
+    } catch (error) {
+      if(!catalogConnectionFailure){
+        catalogConnectionFailure=error instanceof SyntaxError
+          ?'O endereço da planilha não retornou os dados da vitrine. O proprietário precisa conferir a publicação do Apps Script.'
+          :'Não foi possível receber os dados da planilha. Verifique a internet e tente novamente.';
+      }
+      console.error('Erro ao carregar dados da planilha:', error);
+      if(!dishes.length)catalogConnectionStatus('error');return false;
+    }
   }
   const save = async () => {
     if(navigator.onLine===false)throw new Error('Conecte-se à internet para alterar o catálogo.');
@@ -622,7 +516,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     const revision=++dishRevision;
     await writeCatalog(snapshot);
     markCatalogPending(true);
-    if(navigator.onLine===false){queueOfflineSync('saveCatalog',{dishes:snapshot});toast('Sem internet: produto salvo no aparelho e será enviado automaticamente ao reconectar.');return;}
+    if(navigator.onLine===false)throw new Error('Conecte-se à internet para salvar o catálogo.');
     queueCatalogSync(snapshot,revision);
   };
   const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
@@ -641,40 +535,9 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
   function dishImages(dish){return [...new Set([...(Array.isArray(dish.images)?dish.images:[]),dish.image].filter(Boolean))].slice(0,5);}
   const driveImageCache=new Map(),driveImagePending=new Set(),driveImageFailures=new Map(),driveImageQueue=[];
   const drivePhotoPlaceholder='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 80"><rect width="120" height="80" fill="#e8e4d9"/><path d="M35 55l17-19 11 12 9-10 14 17z" fill="#c6c0b3"/><circle cx="72" cy="27" r="6" fill="#c6c0b3"/></svg>');
-  let drivePhotoDb;
-  function openDrivePhotoDb(){
-    if(!drivePhotoDb)drivePhotoDb=new Promise(resolve=>{
-      try{
-        if(!window.indexedDB){resolve(null);return;}
-        const request=indexedDB.open(catalogProjectDb('saborNordesteDrivePhotos'),1);
-        request.onupgradeneeded=()=>request.result.createObjectStore('photos');
-        request.onsuccess=()=>resolve(request.result);
-        request.onerror=()=>resolve(null);
-        request.onblocked=()=>resolve(null);
-      }catch(error){resolve(null);}
-    });
-    return drivePhotoDb;
-  }
-  async function readDrivePhoto(id){
-    try{
-      const db=await openDrivePhotoDb();
-      if(!db)return null;
-      return await new Promise(resolve=>{
-        const request=db.transaction('photos','readonly').objectStore('photos').get(id);
-        request.onsuccess=()=>resolve(request.result||null);
-        request.onerror=()=>resolve(null);
-      });
-    }catch(error){return null;}
-  }
-  async function writeDrivePhoto(id,data){
-    try{
-      const db=await openDrivePhotoDb();
-      if(!db)return;
-      const tx=db.transaction('photos','readwrite');
-      tx.objectStore('photos').put(data,id);
-      await new Promise(resolve=>{tx.oncomplete=tx.onerror=tx.onabort=()=>resolve();});
-    }catch(error){/* O navegador pode não permitir armazenamento local. */}
-  }
+  // Fotos são carregadas pela internet e reutilizadas somente nesta sessão.
+  async function readDrivePhoto(){return null;}
+  async function writeDrivePhoto(){}
   let activeDriveImages=0;
   function catalogEndpoint(action,params={}){
     const url=new URL(API_URL);
@@ -692,7 +555,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
       activeDriveImages++;
       readDrivePhoto(id).then(async cached=>{
           if(cached?.startsWith('data:image/'))return cached;
-          if(navigator.onLine===false)throw new Error('Foto ainda não salva neste aparelho.');
+          if(navigator.onLine===false)throw new Error('Conecte-se à internet para carregar a foto.');
           const response=await fetchWithTimeout(catalogEndpoint('catalogImage',{fileId:id}),{cache:'no-store'},20000);
           if(!response.ok)throw new Error('Falha ao carregar foto');
           const result=await response.json();
@@ -1914,34 +1777,10 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
   $('#deleteDailyAudio').addEventListener('click',async()=>{if(!audioLibrary.voice)return;const password=await requestPassword('Digite a senha da área restrita para apagar o recado de voz.');if(password===null)return;try{await removeSavedAudio(audioLibrary.voice.id);audioDataCache.delete(audioLibrary.voice.id);await refreshAudioLibrary();$('#dailyAudioStatus').textContent='Recado apagado do Google Drive.';}catch(error){$('#dailyAudioStatus').textContent=error.message||'Não foi possível apagar o recado.';}});
   $('#backgroundMusicSavedList').addEventListener('click',async event=>{const button=event.target.closest('[data-delete-audio]');if(!button)return;const item=audioLibrary.music.find(entry=>entry.id===button.dataset.deleteAudio);if(!item)return;const password=await requestPassword(`Digite a senha da área restrita para apagar “${item.name}”.`);if(password===null)return;try{await removeSavedAudio(item.id);audioDataCache.delete(item.id);await refreshAudioLibrary();}catch(error){$('#backgroundMusicStatus').textContent=error.message||'Não foi possível apagar a música.';}});
   /* Revisão local apenas dos arquivos de cache desta plataforma. */
-  async function pruneCatalogPhoneCache(activeAudioIds) {
-    const used = new Set();
-    function collect(value) {
-      if (typeof value === 'string') {
-        const id = driveImageId(value);
-        if (id) used.add(id);
-      } else if (Array.isArray(value)) value.forEach(collect);
-      else if (value && typeof value === 'object') Object.values(value).forEach(collect);
-    }
-    collect(dishes); collect(business); collect(visualSettings);
-    const db = await openDrivePhotoDb();
-    if (db) await new Promise((resolve,reject) => {
-      const tx = db.transaction('photos','readwrite');
-      const store = tx.objectStore('photos');
-      const cursor = store.openCursor();
-      cursor.onsuccess = () => {
-        const entry = cursor.result;
-        if (!entry) return;
-        if (typeof entry.key === 'string' && !used.has(entry.key)) entry.delete();
-        entry.continue();
-      };
-      tx.oncomplete = resolve;
-      tx.onerror = tx.onabort = () => reject(tx.error || new Error('Falha no cache local.'));
-    });
-    for (const id of driveImageCache.keys()) if (!used.has(id)) driveImageCache.delete(id);
-    if (Array.isArray(activeAudioIds)) {
-      const active = new Set(activeAudioIds);
-      for (const id of audioDataCache.keys()) if (!active.has(id)) audioDataCache.delete(id);
+  async function pruneCatalogPhoneCache(activeAudioIds){
+    if(Array.isArray(activeAudioIds)){
+      const active=new Set(activeAudioIds);
+      for(const id of audioDataCache.keys())if(!active.has(id))audioDataCache.delete(id);
     }
   }
   function showStorageReviewStatus(message) {
@@ -2443,7 +2282,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     finally{dishTextCorrectionInProgress=false;}
   },true);
   let dishSaveInProgress=false;
-  $('#dishForm').addEventListener('submit',async event=>{event.preventDefault();if(dishSaveInProgress)return;const id=$('#dishId').value;const existing=dishes.find(dish=>dish.id===id);const name=$('#dishName').value.trim();const ingredients=$('#dishIngredients').value.trim();if(existing&&(name!==existing.name||ingredients!==existing.ingredients)){const password=window.prompt('Digite a senha da área restrita para alterar o nome ou as especificações.');if(password===null)return;if(password!==ownerPassword){showDishNotice('Senha incorreta. O nome e as especificações não foram alterados.');return;}}dishSaveInProgress=true;const form=$('#dishForm'),button=$('#saveDish'),previousLabel=button.innerHTML;let completed=false;form.inert=true;button.disabled=true;button.textContent='Salvando...';showDishNotice('Processando fotos e salvando o produto...','progress');try{let images=dishImages(existing||{}).filter((_,index)=>!removedDishPhotoIndexes.has(index));try{const files=selectedDishPhotos;if(files.length+images.length>5){showDishNotice(`Este produto aceita até 5 fotos. Já existem ${images.length}; remova algumas ou escolha menos fotos.`);return;}for(const file of files){if(file.size>30*1024*1024){showDishNotice('Cada foto deve ter até 30 MB.');return;}}for(const file of files)images.push(await compactImage(file));}catch(error){console.error('Não foi possível carregar as fotos:',error);showDishNotice('Não foi possível carregar as fotos.');return;}const image=images[0]||PHOTO('photo-1547592180-85f173990554');const selectedCategory=$('#dishCategory').value;let affiliateUrl=isAffiliateCategory(selectedCategory)?'':(existing?affiliateUrlOf(existing):'');if(isAffiliateCategory(selectedCategory)&&$('#dishAffiliateUrl').value.trim()){try{const parsed=new URL($('#dishAffiliateUrl').value.trim());if(!['http:','https:'].includes(parsed.protocol))throw new Error('URL inválida');affiliateUrl=parsed.href;}catch(error){showDishNotice('Informe um link de afiliado válido começando com http:// ou https://.');$('#dishAffiliateUrl').focus();return;}}const specialCategory=isSpecialCategory(selectedCategory);const specialStart=specialCategory?getSplitDateTime('dishSpecialStart'):'';const specialEnd=specialCategory?getSplitDateTime('dishSpecialEnd'):'';const specialSchedule=specialStart&&specialEnd?{start:specialStart,end:specialEnd}:undefined;const dish={id:id||`dish-${Date.now()}`,code:existing?.code||generateDishCode(selectedCategory),name,category:selectedCategory,price:parseCatalogPrice($('#dishPrice').value),description:$('#dishDescription').value.trim(),ingredients,image,images,affiliateUrl,featured:Boolean(document.querySelector('#dishFeatured').checked),hidden:Boolean(document.querySelector('#dishHidden').checked),outOfStock:Boolean(existing?.outOfStock),...(specialSchedule?{specialSchedule}:{})};const previousDishes=dishes;if(existing)rememberRemovedPhotos(existing,dish);dishes=existing?dishes.map(item=>item.id===id?dish:item):[...dishes,dish];try{await save();}catch(error){dishes=previousDishes;console.error('Não foi possível salvar a vitrine:',error);showDishNotice('Não foi possível gravar no armazenamento do navegador. Verifique o espaço disponível no aparelho.');return;}const cloudSynced=await dishSyncQueue;completed=true;if(existing&&dishEditDialog.open){dishEditDialog.close();}else{closeOwnerPanelAfterSave();}resetDishForm();updateAffiliateField();render();renderAdmin();if(cloudSynced){toast(lastPhotoCleanupPending?'Produto salvo. A exclusão de algumas fotos está pendente no Drive.':existing?'Produto atualizado!':'Produto adicionado à vitrine!');}else{showDishNotice('Produto salvo neste aparelho. A sincronizacao com o Drive esta pendente. Use o botao de sincronizar fotos.');}}catch(error){console.error('Falha ao salvar produto:',error);showDishNotice('Não foi possível concluir o salvamento. Tente novamente.');}finally{dishSaveInProgress=false;form.inert=false;button.disabled=false;if(!completed)button.innerHTML=previousLabel;}});
+  $('#dishForm').addEventListener('submit',async event=>{event.preventDefault();if(dishSaveInProgress)return;const id=$('#dishId').value;const existing=dishes.find(dish=>dish.id===id);const name=$('#dishName').value.trim();const ingredients=$('#dishIngredients').value.trim();if(existing&&(name!==existing.name||ingredients!==existing.ingredients)){const password=window.prompt('Digite a senha da área restrita para alterar o nome ou as especificações.');if(password===null)return;if(password!==ownerPassword){showDishNotice('Senha incorreta. O nome e as especificações não foram alterados.');return;}}dishSaveInProgress=true;const form=$('#dishForm'),button=$('#saveDish'),previousLabel=button.innerHTML;let completed=false;form.inert=true;button.disabled=true;button.textContent='Salvando...';showDishNotice('Processando fotos e salvando o produto...','progress');try{let images=dishImages(existing||{}).filter((_,index)=>!removedDishPhotoIndexes.has(index));try{const files=selectedDishPhotos;if(files.length+images.length>5){showDishNotice(`Este produto aceita até 5 fotos. Já existem ${images.length}; remova algumas ou escolha menos fotos.`);return;}for(const file of files){if(file.size>30*1024*1024){showDishNotice('Cada foto deve ter até 30 MB.');return;}}for(const file of files)images.push(await compactImage(file));}catch(error){console.error('Não foi possível carregar as fotos:',error);showDishNotice('Não foi possível carregar as fotos.');return;}const image=images[0]||PHOTO('photo-1547592180-85f173990554');const selectedCategory=$('#dishCategory').value;let affiliateUrl=isAffiliateCategory(selectedCategory)?'':(existing?affiliateUrlOf(existing):'');if(isAffiliateCategory(selectedCategory)&&$('#dishAffiliateUrl').value.trim()){try{const parsed=new URL($('#dishAffiliateUrl').value.trim());if(!['http:','https:'].includes(parsed.protocol))throw new Error('URL inválida');affiliateUrl=parsed.href;}catch(error){showDishNotice('Informe um link de afiliado válido começando com http:// ou https://.');$('#dishAffiliateUrl').focus();return;}}const specialCategory=isSpecialCategory(selectedCategory);const specialStart=specialCategory?getSplitDateTime('dishSpecialStart'):'';const specialEnd=specialCategory?getSplitDateTime('dishSpecialEnd'):'';const specialSchedule=specialStart&&specialEnd?{start:specialStart,end:specialEnd}:undefined;const dish={id:id||`dish-${Date.now()}`,code:existing?.code||generateDishCode(selectedCategory),name,category:selectedCategory,price:parseCatalogPrice($('#dishPrice').value),description:$('#dishDescription').value.trim(),ingredients,image,images,affiliateUrl,featured:Boolean(document.querySelector('#dishFeatured').checked),hidden:Boolean(document.querySelector('#dishHidden').checked),outOfStock:Boolean(existing?.outOfStock),...(specialSchedule?{specialSchedule}:{})};const previousDishes=dishes;if(existing)rememberRemovedPhotos(existing,dish);dishes=existing?dishes.map(item=>item.id===id?dish:item):[...dishes,dish];try{await save();}catch(error){dishes=previousDishes;console.error('Não foi possível salvar a vitrine:',error);showDishNotice('Não foi possível gravar no armazenamento do navegador. Verifique o espaço disponível no aparelho.');return;}const cloudSynced=await dishSyncQueue;completed=true;if(existing&&dishEditDialog.open){dishEditDialog.close();}else{closeOwnerPanelAfterSave();}resetDishForm();updateAffiliateField();render();renderAdmin();if(cloudSynced){toast(lastPhotoCleanupPending?'Produto salvo. A exclusão de algumas fotos está pendente no Drive.':existing?'Produto atualizado!':'Produto adicionado à vitrine!');}else{showDishNotice('Não foi possível confirmar o produto no Drive. Verifique a conexão e tente novamente.');}}catch(error){console.error('Falha ao salvar produto:',error);showDishNotice('Não foi possível concluir o salvamento. Tente novamente.');}finally{dishSaveInProgress=false;form.inert=false;button.disabled=false;if(!completed)button.innerHTML=previousLabel;}});
   customCategories.forEach(name=>{if(![...$('#dishCategory').options].some(option=>option.value===name))$('#dishCategory').add(new Option(name,name));});
   const dishSchedule=document.createElement('div');dishSchedule.id='dishSpecialSchedule';dishSchedule.className='dish-special-schedule wide';dishSchedule.hidden=true;dishSchedule.innerHTML='<p>O período é opcional. Se informar início e fim, o item ficará indisponível fora desse intervalo.</p><fieldset class="schedule-point"><legend>Disponível a partir de</legend><label>Data<input id="dishSpecialStartDate" type="date"></label><label>Hora<input id="dishSpecialStartTime" type="time"></label></fieldset><fieldset class="schedule-point"><legend>Disponível até</legend><label>Data<input id="dishSpecialEndDate" type="date"></label><label>Hora<input id="dishSpecialEndTime" type="time"></label></fieldset>';$('#dishCategory').closest('label').after(dishSchedule);
   $('#dishForm').addEventListener('submit',event=>{if(!isSpecialCategory($('#dishCategory').value))return;const start=getSplitDateTime('dishSpecialStart'),end=getSplitDateTime('dishSpecialEnd');if(!start&&!end)return;if(!start||!end||new Date(end)<=new Date(start)){event.preventDefault();event.stopImmediatePropagation();toast('Preencha o início e o fim do período, com o fim depois do início.');}},true);
@@ -2626,7 +2465,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     scheduleCategory.querySelectorAll('option').forEach(option=>{if(normalizeCategory(option.value)===normalizeCategory(oldName)){option.value=nextName;option.textContent=nextName;}});
     renderCategoryManager();updateCategoryScheduleFields();updateAffiliateField();render();
     const businessSynced=await syncToSheet({action:'saveBusiness',business});
-    toast(catalogSynced&&businessSynced?'Nome da categoria atualizado.':'Nome salvo neste aparelho; sincronização pendente.');
+    toast(catalogSynced&&businessSynced?'Nome da categoria atualizado.':'Não foi possível confirmar o nome na planilha.');
   });
   updateCategoryScheduleFields();
   function renderCategoryManager(){
@@ -2846,54 +2685,29 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     });
   }
 
-  const ACTIVE_THEME_CACHE='assis-active-theme-images-v1';
-  function themeCacheRequest(month,slot,version){
-    const url=new URL('./__theme_cache__/'+encodeURIComponent(month)+'/'+encodeURIComponent(slot),document.baseURI);
-    url.searchParams.set('version',String(version));return new Request(url.href);
-  }
+  const themeImagesInSession=new Map();
   async function getThemeImageData(month,slot,version){
-    const request=themeCacheRequest(month,slot,version);
-    const pending=getThemeImageData.pending||(getThemeImageData.pending=new Map());
-    if(pending.has(request.url))return pending.get(request.url);
-    const task=(async()=>{
-      let cache;
-      try{
-        if('caches' in window){
-          cache=await caches.open(ACTIVE_THEME_CACHE);
-          const saved=await cache.match(request);
-          if(saved)return await saved.json();
-        }
-      }catch(error){console.warn('Cache do tema indisponível.',error);}
-      const response=await fetch(catalogEndpoint('themeImage',{month,slot,version}),{cache:'no-store'});
-      if(!response.ok)throw new Error('Não foi possível carregar a imagem do tema.');
-      const data=await response.json();
-      if(!data.data?.startsWith('data:image/png;base64,'))throw new Error('Imagem do tema indisponível.');
-      if(cache){
-        try{
-          await cache.put(request,new Response(JSON.stringify(data),{headers:{'Content-Type':'application/json'}}));
-          const prefix=new URL('./__theme_cache__/'+encodeURIComponent(month)+'/'+encodeURIComponent(slot),document.baseURI).href;
-          const keys=await cache.keys();
-          await Promise.all(keys.filter(key=>key.url.split('?')[0]===prefix&&key.url!==request.url).map(key=>cache.delete(key)));
-        }catch(error){console.warn('Não foi possível guardar a imagem para uso offline.',error);}
-      }
-      return data;
-    })().finally(()=>pending.delete(request.url));
-    pending.set(request.url,task);return task;
+    const key=JSON.stringify([month,slot,version]);
+    if(!themeImagesInSession.has(key)){
+      const task=(async()=>{
+        const response=await fetch(catalogEndpoint('themeImage',{month,slot,version}),{cache:'no-store'});
+        if(!response.ok)throw new Error('Falha ao carregar a imagem do tema.');
+        const data=await response.json();
+        if(!data.data?.startsWith('data:image/png;base64,'))throw new Error('Imagem do tema indisponivel.');
+        return data;
+      })().catch(error=>{themeImagesInSession.delete(key);throw error;});
+      themeImagesInSession.set(key,task);
+    }
+    return themeImagesInSession.get(key);
   }
   async function cacheActiveTheme(settings){
     const month=settings.activeTheme,slots=settings.themeVersions?.[month]||{};
     if(!month)return true;
-    if(!('caches' in window))return false;
     const entries=Object.entries(slots).filter(([slot])=>['topo','banner','cartoes','cartoesinterno'].includes(slot));
     if(!entries.length)return false;
-    const results=await Promise.allSettled(entries.map(async([slot,version])=>{
-      await getThemeImageData(month,slot,version);
-      const cache=await caches.open(ACTIVE_THEME_CACHE);
-      return Boolean(await cache.match(themeCacheRequest(month,slot,version)));
-    }));
-    return results.every(result=>result.status==='fulfilled'&&result.value===true);
+    const results=await Promise.allSettled(entries.map(([slot,version])=>getThemeImageData(month,slot,version)));
+    return results.every(result=>result.status==='fulfilled');
   }
-
 
   function getThemeFrameInsets(data){
     return new Promise(resolve=>{
@@ -3198,7 +3012,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
       const offlineReady=await cacheActiveTheme(next);
       const missing=Object.keys(themeSlotNames).filter(slot=>!slots[slot]);
       closeOwnerPanelAfterSave();
-      toast(missing.length?'Tema aplicado. Faltam no Drive: '+missing.map(slot=>themeSlotNames[slot]).join(', ')+'.':offlineReady?'Tema aplicado e salvo para uso offline.':'Tema aplicado. O cache offline não foi confirmado neste aparelho.');
+      toast(missing.length?'Tema aplicado. Faltam no Drive: '+missing.map(slot=>themeSlotNames[slot]).join(', ')+'.':offlineReady?'Tema aplicado e imagens carregadas.':'Tema aplicado. Algumas imagens não foram carregadas.');
     }catch(error){themeStatus(error.message);}
     finally{setThemeLibraryBusy(false);}
   }
@@ -3675,7 +3489,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
         document.body.classList.remove('catalog-online');
         gate.hidden=false;
         gateTitle.textContent=checking?'Conectando à vitrine':'Vitrine sem conexão';
-        gateMessage.textContent=checking?'Aguarde enquanto verificamos a conexão com a internet.':'Conecte-se à internet para abrir a vitrine. Se a internet estiver ativa, tente novamente.';
+        gateMessage.textContent=checking?'Aguarde enquanto verificamos a conexão com a internet.':(navigator.onLine===false?'Conecte-se à internet para abrir a vitrine.':catalogConnectionFailure||'Não foi possível conectar à vitrine. Tente novamente.');
         gateRetry.hidden=checking;
         if(!checking){
           document.querySelectorAll('dialog[open]').forEach(dialog=>dialog.close());
@@ -3685,13 +3499,14 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
       const connectCatalog=async()=>{
         if(connectionBusy)return;
         const attempt=++connectionAttempt;
+        if(navigator.onLine===false){requireConnection();return;}
         connectionBusy=true;
         requireConnection(true);
         gateRetry.disabled=true;
         try{
           const loaded=await loadFromSheet();
           if(attempt!==connectionAttempt)return;
-          if(!loaded){requireConnection();return;}
+          if(!loaded||navigator.onLine===false){requireConnection();return;}
           gate.hidden=true;
           document.body.classList.add('catalog-online');
           warmCatalogPhotos();
@@ -3700,7 +3515,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
         }finally{
           connectionBusy=false;
           gateRetry.disabled=false;
-          if(attempt!==connectionAttempt)void connectCatalog();
+          if(attempt!==connectionAttempt&&navigator.onLine!==false)void connectCatalog();
         }
       };
       gateRetry.addEventListener('click',()=>{void connectCatalog();});
@@ -3708,7 +3523,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
       const refreshLiveData=()=>{
         if(!document.body.classList.contains('catalog-online')||navigator.onLine===false||document.hidden||adminDialog.open||$('#foodDialog').open||$('#cartDialog').open||catalogPending||catalogSyncBusy)return Promise.resolve();
         if(liveRefreshTask)return liveRefreshTask;
-        liveRefreshTask=(async()=>{await flushOfflineSync();await retryPendingSheetWrites();const loaded=await loadFromSheet();if(!loaded){requireConnection();return;}try{await refreshAudioLibrary(false);}catch(error){console.error('Não foi possível atualizar a lista de áudios:',error);}})().finally(()=>{liveRefreshTask=null;});
+        liveRefreshTask=(async()=>{await retryPendingSheetWrites();const loaded=await loadFromSheet();if(!loaded){requireConnection();return;}try{await refreshAudioLibrary(false);}catch(error){console.error('Não foi possível atualizar a lista de áudios:',error);}})().finally(()=>{liveRefreshTask=null;});
         return liveRefreshTask;
       };
       window.setInterval(()=>{if(document.body.classList.contains('catalog-online'))void refreshLiveData();else if(!document.hidden)void connectCatalog();},15000);

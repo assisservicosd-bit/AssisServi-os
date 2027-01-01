@@ -1,36 +1,19 @@
 'use strict';
-
-const CACHE_PREFIX = 'catalog-template:' + encodeURIComponent(self.registration.scope) + ':';
-const CACHE_NAME = CACHE_PREFIX + 'v56';
-const CORE_FILES = [
-  './',
-  './index.html',
-  './styles.css?v=300',
-  './settings.css?v=282',
-  './app.js?v=catalogo-v411',
-  './icon.ico',
-  './entrega.png'
-];
-
-self.addEventListener('install', event => {
+const OLD_CACHE_PREFIX='catalog-template:'+encodeURIComponent(self.registration.scope)+':';
+self.addEventListener('install',event=>{event.waitUntil(self.skipWaiting());});
+self.addEventListener('activate',event=>{
   event.waitUntil((async()=>{
-    const cache=await caches.open(CACHE_NAME);
-    const requests=CORE_FILES.map(url=>new Request(new URL(url,self.registration.scope),{cache:'reload'}));
-    await cache.addAll(requests);
-    await self.skipWaiting();
+    const names=await caches.keys();
+    await Promise.all(names.filter(name=>name.startsWith(OLD_CACHE_PREFIX)).map(name=>caches.delete(name)));
+    if(names.includes('assis-active-theme-images-v1')){
+      const themes=await caches.open('assis-active-theme-images-v1');
+      const prefix=new URL('./__theme_cache__/',self.registration.scope).href;
+      const keys=await themes.keys();
+      await Promise.all(keys.filter(key=>key.url.startsWith(prefix)).map(key=>themes.delete(key)));
+    }
+    await self.clients.claim();
   })());
 });
-
-self.addEventListener('activate', event => {
-  event.waitUntil(
-    caches.keys()
-      .then(names => Promise.all(names.filter(name => name.startsWith(CACHE_PREFIX) && name !== CACHE_NAME).map(name => caches.delete(name))))
-      .then(() => self.clients.claim())
-  );
-});
-
-// Recebe mensagens enviadas pelo serviço Web Push associado à inscrição do
-// navegador. O payload pode conter title, body, icon, badge, tag e url.
 self.addEventListener('push', event => {
   let payload = {};
   if (event.data) {
@@ -78,50 +61,17 @@ self.addEventListener('notificationclick', event => {
   }));
 });
 
-self.addEventListener('activate', event => {
-  event.waitUntil(caches.keys().then(names => Promise.all(names.filter(name => name.startsWith(CACHE_PREFIX) && name !== CACHE_NAME).map(name => caches.delete(name)))).then(() => self.clients.claim()));
-});
 
-self.addEventListener('fetch', event => {
-  const request = event.request;
-  if (request.method !== 'GET') return;
-  const requestUrl = new URL(request.url);
-  if (requestUrl.hostname === 'google.com' || requestUrl.hostname.endsWith('.google.com') || requestUrl.hostname === 'googleusercontent.com' || requestUrl.hostname.endsWith('.googleusercontent.com')) return;
-  const sameOrigin = requestUrl.origin === self.location.origin;
-  const cacheableImage = request.destination === 'image';
-  if (!sameOrigin && !cacheableImage) return;
-  if (request.mode === 'navigate') {
-    const network=(async()=>{
-      const response=await fetch(request);
-      if(response.ok && requestUrl.href.startsWith(self.registration.scope)){
-        const cache=await caches.open(CACHE_NAME);
-        try{await Promise.all([cache.put('./index.html',response.clone()),cache.put('./',response.clone())]);}catch(error){/* A resposta online continua disponível. */}
-      }
-      if(!response.ok)throw new Error('Página indisponível');
-      return response;
-    })();
-    event.waitUntil(network.then(()=>undefined).catch(()=>undefined));
-    event.respondWith((async()=>{
-      const cache=await caches.open(CACHE_NAME);
-      const cached=(await cache.match('./index.html'))||(await cache.match('./'));
-      if(!cached){try{return await network;}catch(error){return Response.error();}}
-      let timer;
-      try{
-        return await Promise.race([network,new Promise(resolve=>{timer=setTimeout(()=>resolve(cached),1800);})]);
-      }catch(error){return cached;}
-      finally{clearTimeout(timer);}
-    })());
-    return;
-  }
-  event.respondWith(caches.open(CACHE_NAME).then(async cache => {
-    const cached = await cache.match(request);
-    if (cached) return cached;
-    try {
-      const response = await fetch(request);
-      if (response.ok || response.type === 'opaque') cache.put(request, response.clone());
-      return response;
-    } catch (error) {
-      return new Response('', {status: 504, statusText: 'Offline'});
+self.addEventListener('fetch',event=>{
+  const request=event.request;
+  if(request.method!=='GET')return;
+  const url=new URL(request.url);
+  if(url.origin!==self.location.origin&&request.destination!=='image')return;
+  event.respondWith((async()=>{
+    try{return await fetch(request,{cache:'no-store'});}
+    catch(error){
+      if(request.mode==='navigate')return new Response('<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sem conexao</title><body style="font:18px Arial;text-align:center;padding:32px"><h1>Vitrine sem conexao</h1><p>Conecte-se a internet para abrir a vitrine.</p><button onclick="location.reload()">Tentar novamente</button></body></html>',{status:503,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
+      return Response.error();
     }
-  }));
+  })());
 });
