@@ -3,15 +3,6 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-  <style>
-    body:not(.catalog-online){overflow:hidden}
-    body:not(.catalog-online)>:not(#onlineGate){display:none!important}
-    #onlineGate{position:fixed;inset:0;z-index:2147483647;display:grid;place-items:center;padding:24px;background:#f4ead8;color:#39231d;font:16px Arial,sans-serif;text-align:center}
-    #onlineGate[hidden]{display:none!important}
-    #onlineGate .online-gate-card{max-width:360px;padding:24px}
-    #onlineGate button{padding:12px 22px;border:0;border-radius:10px;background:#a83220;color:white;font:700 16px Arial,sans-serif;cursor:pointer}
-    #onlineGate button:disabled{opacity:.65;cursor:wait}
-  </style>
   <meta name="theme-color" content="#a83220">
   <!-- Pré-visualização para WhatsApp e Redes Sociais -->
   <meta property="og:title" content="Assis serviços Digitais">
@@ -33,9 +24,9 @@
   <link rel="icon" href="icon-512.png" type="image/png" sizes="512x512">
   <link rel="preconnect" href="https://images.unsplash.com">
   <link rel="stylesheet" href="styles.css?v=300">
-  <link rel="stylesheet" href="settings.css?v=282">
+  <link rel="stylesheet" href="settings.css?v=274">
   <style>.numeric-keypad{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin:14px 0 8px}.numeric-keypad button{min-height:50px;border:1px solid #b8c49b;border-radius:10px;background:linear-gradient(180deg,#fffefa 0%,#e8eddd 100%);color:#273d30;font:700 18px Arial,sans-serif;cursor:pointer;touch-action:manipulation;box-shadow:0 4px 0 #9ca982,0 6px 10px #17221e20;transition:transform .1s,box-shadow .1s,filter .15s}.numeric-keypad button:hover{filter:brightness(1.03)}.numeric-keypad button:focus-visible{outline:3px solid #c4653e80;outline-offset:2px}.numeric-keypad button:active{transform:translateY(3px);box-shadow:0 1px 0 #9ca982,0 2px 5px #17221e20}.numeric-keypad button[data-key=clear],.numeric-keypad button[data-key=delete],.numeric-keypad button[data-confirm-key=clear],.numeric-keypad button[data-confirm-key=delete],.numeric-keypad button[data-password-key=clear],.numeric-keypad button[data-password-key=delete]{background:linear-gradient(180deg,#f4dfd1 0%,#e7c4ae 100%);border-color:#d4a98c;color:#673e2b}</style>
-  <script src="app.js?v=catalogo-v410" defer></script>
+  <script src="app.js?v=catalogo-v404" defer></script>
   <script>document.addEventListener('DOMContentLoaded',()=>document.querySelectorAll('input[type="password"][inputmode="none"]').forEach(input=>input.setAttribute('virtualkeyboardpolicy','manual')));</script>
 <style>#generateDishAd[hidden]{display:none!important}</style>
 <style>.ingredients[hidden]{display:none!important}</style>
@@ -43,30 +34,12 @@
 <style>#footerMapLink,#footerAddressMapLink{touch-action:manipulation}</style>
 </head>
 <body>
-  <section id="onlineGate" aria-live="polite" aria-label="Conexão da vitrine">
-    <div class="online-gate-card">
-      <h1 id="onlineGateTitle">Conectando à vitrine</h1>
-      <p id="onlineGateMessage">Aguarde enquanto verificamos a conexão com a internet.</p>
-      <button id="onlineGateRetry" type="button" hidden>Tentar novamente</button>
-    </div>
-  </section>
-  <script>
-    setTimeout(function(){
-      var gate=document.getElementById('onlineGate');
-      if(!gate||gate.dataset.initialized||document.body.classList.contains('catalog-online'))return;
-      document.getElementById('onlineGateTitle').textContent='Não foi possível iniciar a vitrine';
-      document.getElementById('onlineGateMessage').textContent='Verifique sua conexão e tente novamente.';
-      var retry=document.getElementById('onlineGateRetry');
-      retry.hidden=false;retry.onclick=function(){location.reload();};
-    },20000);
-  </script>
   <main class="menu-shell">
     <header class="hero">
       <img class="hero-photo" id="heroPhoto" alt="" aria-hidden="true" hidden>
       <img class="hero-background-photo" id="heroBackgroundPhoto" alt="" aria-hidden="true" hidden>
       <div class="hero-visual-background" aria-hidden="true"></div>
       <div class="hero-shade"></div>
-      <a id="desktopAddressLink" class="desktop-address-panel" target="_blank" rel="noopener noreferrer" hidden><img id="desktopAddressImage" alt="Endereço da loja"></a>
       <button class="owner-button" id="ownerButton" aria-label="Acesso do proprietário" title="Acesso do proprietário">♙</button>
       <div class="brand">
         <h1 id="businessName">Sua empresa</h1>
