@@ -1028,8 +1028,9 @@ function doPost(e) {
       if (Number(payload.business.resetAt) < resetAt) throw new Error('O sistema foi zerado. Atualize a página antes de salvar configurações.');
       writeChunkedData(getOrCreateSheet(ss, 'Configuracoes'), JSON.stringify({ ...payload.business, resetAt: resetAt || Number(payload.business.resetAt) || 0 }));
       if (payload.business.themeVersions || Object.prototype.hasOwnProperty.call(payload.business, 'activeTheme')) writeThemeSummary(ss, payload.business);
-      try { cleanUnusedCatalogPhotos(ss); } catch (error) { console.warn('Limpeza de fotos pendente: ' + error.message); }
+      SpreadsheetApp.flush();
       if (catalogRevision) CacheService.getScriptCache().put('catalog:' + catalogRevision, JSON.stringify({ status: 'ok' }), 21600);
+      try { cleanUnusedCatalogPhotos(ss); } catch (error) { console.warn('Limpeza de fotos pendente: ' + error.message); }
     }
 
     if (payload.action === 'saveAppName' && typeof payload.appName === 'string') {
