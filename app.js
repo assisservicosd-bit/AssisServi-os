@@ -1,7 +1,40 @@
 // CONFIGURACAO DE CADA COPIA: cole a URL /exec do novo Apps Script.
 const CATALOG_PROJECT_URL = 'https://script.google.com/macros/s/AKfycbxvu2-xi966t4Q1uAk6yWO2SggaK7PrZhxlGl9W-qAuu9O90m5WzXl0IUhqKrZcehw/exec';
 const catalogStorageRoot = 'catalog:v1:' + encodeURIComponent(CATALOG_PROJECT_URL) + ':';
-const catalogRawStorage = window.localStorage;
+// Alguns navegadores móveis (por exemplo, em navegação privada ou com
+// armazenamento bloqueado) lançam uma exceção ao acessar localStorage.
+// Mantém a página utilizável nessa sessão sem interromper a inicialização.
+const catalogMemoryStorage = new Map();
+const catalogRawStorage = (() => {
+  try {
+    const storage = window.localStorage;
+    const probe = '__assis_storage_probe__';
+    storage.setItem(probe, '1');
+    storage.removeItem(probe);
+    return {
+      getItem(key) {
+        try { return storage.getItem(key); }
+        catch (error) { console.warn('Falha ao ler armazenamento local:', error); return catalogMemoryStorage.has(key) ? catalogMemoryStorage.get(key) : null; }
+      },
+      setItem(key, value) {
+        try { storage.setItem(key, value); }
+        catch (error) { console.warn('Falha ao gravar armazenamento local:', error); catalogMemoryStorage.set(key, String(value)); }
+      },
+      removeItem(key) {
+        try { storage.removeItem(key); }
+        catch (error) { console.warn('Falha ao remover armazenamento local:', error); }
+        catalogMemoryStorage.delete(key);
+      }
+    };
+  } catch (error) {
+    console.warn('Armazenamento local indisponível; usando memória nesta sessão.', error);
+    return {
+      getItem: key => catalogMemoryStorage.has(key) ? catalogMemoryStorage.get(key) : null,
+      setItem: (key, value) => catalogMemoryStorage.set(key, String(value)),
+      removeItem: key => catalogMemoryStorage.delete(key)
+    };
+  }
+})();
 const catalogActiveUrl = catalogRawStorage.getItem(catalogStorageRoot + 'assisMaintenanceApiUrl') || CATALOG_PROJECT_URL;
 const catalogDataRoot = 'catalog:v1:' + encodeURIComponent(catalogActiveUrl) + ':';
 const catalogStorageKey = key => (['assisMaintenanceApiUrl','assisLastFixedApiUrl'].includes(key) ? catalogStorageRoot : catalogDataRoot) + key;

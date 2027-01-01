@@ -1,7 +1,7 @@
 'use strict';
 
 const CACHE_PREFIX = 'catalog-template:' + encodeURIComponent(self.registration.scope) + ':';
-const CACHE_NAME = CACHE_PREFIX + 'v40';
+const CACHE_NAME = CACHE_PREFIX + 'v41';
 const CORE_FILES = ['./','./index.html','./styles.css?v=300','./settings.css?v=274','./app.js?v=catalogo-v400','./manifest.webmanifest?v=274','./icon.ico','./icon-192.png','./icon-512.png','./icon-512-maskable.png','./apple-touch-icon.png','./QRCOD.png','./entrega.png'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache =>
