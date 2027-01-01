@@ -4,6 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <style>
+    body:not(.catalog-online)>.menu-shell{display:none!important}
+    #businessPlaceholderQr{border:0;padding:5px;background:white;border-radius:8px;cursor:pointer}
+    #businessPlaceholderQr[hidden],#businessName[hidden],.brand p[hidden]{display:none!important}
+    #businessPlaceholderQr img{display:block;width:120px;height:120px;object-fit:contain}
     #onlineGate{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:2147483647;display:grid;place-items:center;width:min(440px,calc(100vw - 24px));padding:12px;background:#fff8ed;color:#39231d;border:1px solid #dfc9a9;border-radius:14px;box-shadow:0 8px 28px #39231d30;font:14px Arial,sans-serif;text-align:center}
     #onlineGate[hidden]{display:none!important}
     #onlineGate .online-gate-card{max-width:360px;padding:8px}
@@ -33,7 +37,7 @@
   <link rel="stylesheet" href="styles.css?v=300">
   <link rel="stylesheet" href="settings.css?v=282">
   <style>.numeric-keypad{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin:14px 0 8px}.numeric-keypad button{min-height:50px;border:1px solid #b8c49b;border-radius:10px;background:linear-gradient(180deg,#fffefa 0%,#e8eddd 100%);color:#273d30;font:700 18px Arial,sans-serif;cursor:pointer;touch-action:manipulation;box-shadow:0 4px 0 #9ca982,0 6px 10px #17221e20;transition:transform .1s,box-shadow .1s,filter .15s}.numeric-keypad button:hover{filter:brightness(1.03)}.numeric-keypad button:focus-visible{outline:3px solid #c4653e80;outline-offset:2px}.numeric-keypad button:active{transform:translateY(3px);box-shadow:0 1px 0 #9ca982,0 2px 5px #17221e20}.numeric-keypad button[data-key=clear],.numeric-keypad button[data-key=delete],.numeric-keypad button[data-confirm-key=clear],.numeric-keypad button[data-confirm-key=delete],.numeric-keypad button[data-password-key=clear],.numeric-keypad button[data-password-key=delete]{background:linear-gradient(180deg,#f4dfd1 0%,#e7c4ae 100%);border-color:#d4a98c;color:#673e2b}</style>
-  <script src="app.js?v=catalogo-v412" defer></script>
+  <script src="app.js?v=catalogo-v413" defer></script>
   <script>document.addEventListener('DOMContentLoaded',()=>document.querySelectorAll('input[type="password"][inputmode="none"]').forEach(input=>input.setAttribute('virtualkeyboardpolicy','manual')));</script>
 <style>#generateDishAd[hidden]{display:none!important}</style>
 <style>.ingredients[hidden]{display:none!important}</style>
@@ -41,7 +45,7 @@
 <style>#footerMapLink,#footerAddressMapLink{touch-action:manipulation}</style>
 </head>
 <body>
-  <section id="onlineGate" aria-live="polite" aria-label="Conexão da vitrine">
+  <section id="onlineGate" aria-live="polite" aria-label="Conexão da vitrine" hidden>
     <div class="online-gate-card">
       <h1 id="onlineGateTitle">Conectando à vitrine</h1>
       <p id="onlineGateMessage">Aguarde enquanto verificamos a conexão com a internet.</p>
@@ -52,6 +56,7 @@
     setTimeout(function(){
       var gate=document.getElementById('onlineGate');
       if(!gate||gate.dataset.initialized||document.body.classList.contains('catalog-online'))return;
+      gate.hidden=false;
       document.getElementById('onlineGateTitle').textContent='Não foi possível iniciar a vitrine';
       document.getElementById('onlineGateMessage').textContent='Verifique sua conexão e tente novamente.';
       var retry=document.getElementById('onlineGateRetry');
@@ -67,8 +72,9 @@
       <a id="desktopAddressLink" class="desktop-address-panel" target="_blank" rel="noopener noreferrer" hidden><img id="desktopAddressImage" alt="Endereço da loja"></a>
       <button class="owner-button" id="ownerButton" aria-label="Acesso do proprietário" title="Acesso do proprietário">♙</button>
       <div class="brand">
-        <h1 id="businessName">Sua empresa</h1>
-        <p>Conheça nossos produtos e serviços.</p>
+        <h1 id="businessName" hidden></h1>
+        <button id="businessPlaceholderQr" type="button" aria-label="Abrir QR Code"><img src="QRCOD.png" alt="QR Code"></button>
+        <p hidden></p>
       </div>
       <button class="qr-launch" id="qrLaunch" type="button" aria-label="Abrir QR Code" title="Abrir QR Code"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h-3zM19 14h2v2h-2zM19 19h2v2h-2zM14 19h2v2h-2z"/><path d="M5 5v3h3V5zM16 5v3h3V5zM5 16v3h3v-3z"/></svg></button>
     </header>
