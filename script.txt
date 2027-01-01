@@ -1,5 +1,5 @@
 // CONFIGURACAO DE CADA COPIA: ID da planilha NOVA, entre /d/ e /edit.
-const CATALOG_SPREADSHEET_ID = 'COLE AQUI';
+const CATALOG_SPREADSHEET_ID = '14gRs4Icwu3oLuBan39XKF-JvgLZodMjB8QDww3FphU8';
 function catalogSpreadsheet() {
   if (CATALOG_SPREADSHEET_ID === 'COLE_O_ID_DA_NOVA_PLANILHA') {
     throw new Error('Configure o ID da planilha nova no início do script.');
@@ -913,7 +913,7 @@ function doPost(e) {
       CacheService.getScriptCache().put('catalog:' + catalogRevision, JSON.stringify({ status: 'ok' }), 21600);
     }
 
-    if ((payload.action === 'verifyOwnerPassword' || payload.action === 'changeOwnerPassword') && catalogRevision) {
+    if ((payload.action === 'verifyOwnerPassword' || payload.action === 'verifyMasterPassword' || payload.action === 'changeOwnerPassword') && catalogRevision) {
       const properties = PropertiesService.getScriptProperties();
       const hashPassword = value => Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(value), Utilities.Charset.UTF_8));
       const masterPassword = String(properties.getProperty('OWNER_MASTER_PASSWORD') || '');
@@ -923,7 +923,10 @@ function doPost(e) {
         savedHash = hashPassword('1410');
         properties.setProperty('OWNER_PASSWORD_SHA256', savedHash);
       }
-      const valid = (Boolean(savedHash) && hashPassword(currentPassword) === savedHash) || (Boolean(masterPassword) && currentPassword === masterPassword);
+      const isMaster = Boolean(masterPassword) && currentPassword === masterPassword;
+      const valid = payload.action === 'verifyMasterPassword'
+        ? isMaster
+        : ((Boolean(savedHash) && hashPassword(currentPassword) === savedHash) || isMaster);
       if (payload.action === 'changeOwnerPassword') {
         const nextPassword = String(payload.newPassword || '');
         if (!valid) throw new Error('Senha atual incorreta.');
