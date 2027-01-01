@@ -176,7 +176,11 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
   }
   async function initializeCatalog(){
     try{
-      const [stored,presentation]=await Promise.all([readCatalog(),readCatalogPresentation()]);
+      let localReadTimer;
+      let stored,presentation;
+      try{
+        [stored,presentation]=await Promise.race([Promise.all([readCatalog(),readCatalogPresentation()]),new Promise((_,reject)=>{localReadTimer=setTimeout(()=>reject(new Error('Leitura local demorou demais')),5000);})]);
+      }finally{clearTimeout(localReadTimer);}
       if(presentation&&!hasPendingSheetWrite('saveBusiness')){
         if(presentation.business)business={...defaultBusiness,...presentation.business};
         if(Array.isArray(presentation.customCategories))customCategories=presentation.customCategories;
@@ -554,14 +558,31 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     return result.valid===true;
   }
   let storageReviewRemoteReady=false,storageReviewSupported=false,storageReviewBusy=false;
+  function catalogConnectionStatus(state){
+    let notice=document.getElementById('catalogConnectionStatus');
+    if(!state){if(notice)notice.remove();return;}
+    const grid=document.getElementById('foodGrid');
+    if(!grid)return;
+    if(!notice){notice=document.createElement('div');notice.id='catalogConnectionStatus';notice.className='voice-status';notice.setAttribute('role','status');grid.before(notice);}
+    notice.replaceChildren();
+    const label=document.createElement('span');
+    label.textContent=state==='loading'?'Carregando produtos…':'Não foi possível carregar os produtos. ';
+    notice.append(label);
+    if(state==='error'){const retry=document.createElement('button');retry.type='button';retry.className='text-button';retry.textContent='Tentar novamente';retry.onclick=()=>{void loadFromSheet();};notice.append(retry);}
+  }
   async function loadFromSheet() {
-    if(read('saborNordesteOfflineQueue',[]).length){await flushOfflineSync();return;}
-    if (!API_URL) return;
+    if(!dishes.length)catalogConnectionStatus('loading');
+    if(read('saborNordesteOfflineQueue',[]).length){try{await flushOfflineSync();}catch(error){console.warn('Sincronização pendente:',error);} if(!dishes.length)catalogConnectionStatus('error');return false;}
+    if (!API_URL){if(!dishes.length)catalogConnectionStatus('error');return false;}
     const startingDishRevision=dishRevision;
     try {
       const response = await fetchWithTimeout(API_URL, { method: 'GET', cache: 'no-store' }, 15000);
       if (!response.ok) throw new Error(`Resposta HTTP ${response.status}`);
-      const data = await response.json();
+      let readTimer;
+      let data;
+      try{
+        data=await Promise.race([response.json(),new Promise((_,reject)=>{readTimer=setTimeout(()=>reject(new Error('Tempo de leitura excedido')),15000);})]);
+      }finally{clearTimeout(readTimer);}
       if (data.catalogProtocol !== 'assis-catalog-v1') {
         catalogBackendReady=false;
         toast('Apps Script incompatível. Publique o script.txt deste modelo.');
@@ -581,15 +602,17 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
         catalogProjectStorage.setItem('saborNordesteResetAt',String(remoteResetAt));
         location.reload();return;
       }
-      if (data.initialized === false && !catalogPending) { dishes = []; await writeCatalog(dishes); changed = true; }
-      else if (!catalogPending && dishRevision===startingDishRevision && Array.isArray(data.dishes)) { dishes = data.dishes; const assignedCodes=ensureDishCodes(); await writeCatalog(dishes); if(assignedCodes){dishRevision++;markCatalogPending(true);queueCatalogSync(structuredClone(dishes),dishRevision);} changed = true; }
+      if (data.initialized === false && !catalogPending) { dishes = []; void writeCatalog(dishes).catch(error=>console.warn("Catálogo disponível nesta sessão sem cache local.",error)); changed = true; }
+      else if (!catalogPending && dishRevision===startingDishRevision && Array.isArray(data.dishes)) { dishes = data.dishes; const assignedCodes=ensureDishCodes(); void writeCatalog(dishes).catch(error=>console.warn("Catálogo disponível nesta sessão sem cache local.",error)); if(assignedCodes){dishRevision++;markCatalogPending(true);queueCatalogSync(structuredClone(dishes),dishRevision);} changed = true; }
       if (catalogPending && !remoteResetAt && data.imageStorage==='drive-v1') queueCatalogSync(structuredClone(dishes),dishRevision);
       if (!hasPendingSheetWrite('saveBusiness') && data.initialized !== false && data.business && typeof data.business === 'object' && !Array.isArray(data.business)) { const {resetAt,...remoteBusiness}=data.business; business = { ...business, ...remoteBusiness, resetAt:resetAt||0 }; if(typeof business.specialCategoryName==='string'&&business.specialCategoryName.trim()){specialCategoryName=business.specialCategoryName.trim();fixedCategories[3]=specialCategoryName;catalogProjectStorage.setItem('saborNordesteSpecialCategoryName',JSON.stringify(specialCategoryName));if($('#specialCategoryNameInput'))$('#specialCategoryNameInput').value=specialCategoryName;} if(Array.isArray(business.categories)){customCategories=business.categories.filter(name=>normalizeCategory(name)!=='especial do dia'||normalizeCategory(specialCategoryName)==='especial do dia');if(!customCategories.some(name=>normalizeCategory(name)===normalizeCategory(specialCategoryName)))customCategories.splice(3,0,specialCategoryName);catalogProjectStorage.setItem('saborNordesteCategoriesV2',JSON.stringify(customCategories));} if(business.categorySchedules&&typeof business.categorySchedules==='object'){categorySchedules=business.categorySchedules;catalogProjectStorage.setItem('saborNordesteCategorySchedules',JSON.stringify(categorySchedules));}  if(resetAt&&!business.heroImage&&!business.visualSettings?.backgroundImage){visualSettings={...visualSettings,backgroundImage:""};catalogProjectStorage.setItem("assisVisualSettings",JSON.stringify(visualSettings));} catalogProjectStorage.setItem('saborNordesteBusiness', JSON.stringify(business)); if (business.visualSettings && typeof business.visualSettings === 'object') { visualSettings = { ...visualSettings, ...business.visualSettings }; catalogProjectStorage.setItem('assisVisualSettings', JSON.stringify(visualSettings)); } if (typeof business.installAppName === 'string' && business.installAppName.trim()) { installAppName = business.installAppName.trim(); catalogProjectStorage.setItem('assisInstallAppName', JSON.stringify(installAppName)); applyInstallAppName(); } changed = true; }
       storageReviewRemoteReady=data.initialized===false||Array.isArray(data.dishes);
       if(changed)void saveCatalogPresentation();
       if(changed)warmCatalogPhotos();
-      if (changed) { customCategories.forEach(name=>{if(![...$('#dishCategory').options].some(option=>option.value===name))$('#dishCategory').add(new Option(name,name));}); renderCategoryManager(); updateCategoryScheduleFields(); render(); renderSocialLinks(); applyVisualSettings(); applyFooterSloganSetting(); applyOgPreview(); }
-    } catch (error) { console.error('Erro ao carregar dados da planilha:', error); }
+      if (changed) { customCategories.forEach(name=>{if(![...$('#dishCategory').options].some(option=>option.value===name))$('#dishCategory').add(new Option(name,name));}); render(); renderCategoryManager(); updateCategoryScheduleFields(); renderSocialLinks(); applyVisualSettings(); applyFooterSloganSetting(); applyOgPreview(); }
+      catalogConnectionStatus(null);
+      return true;
+    } catch (error) { console.error('Erro ao carregar dados da planilha:', error); if(!dishes.length)catalogConnectionStatus('error'); return false; }
   }
   const save = async () => {
     if(navigator.onLine===false)throw new Error('Conecte-se à internet para alterar o catálogo.');
@@ -3395,13 +3418,11 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     try{
       $('#ownerButton').disabled=false;
       customCategories.forEach(name=>{if(![...$('#dishCategory').options].some(option=>option.value===name))$('#dishCategory').add(new Option(name,name));});
-      renderCategoryManager();
-      updateCategoryScheduleFields();
-      render();
-      renderSocialLinks();
-      applyVisualSettings();
-      applyFooterSloganSetting();
-      applyOgPreview();
+      try{
+        renderCategoryManager();updateCategoryScheduleFields();render();renderSocialLinks();
+        applyVisualSettings();applyFooterSloganSetting();applyOgPreview();
+      }catch(error){console.error("Falha ao apresentar dados locais:",error);}
+      document.body.classList.add("catalog-ready");
       const availabilitySignature=()=>dishes.map(dish=>dish.id+':'+Number(isDishAvailable(dish,Date.now()))).join('|');
       let lastAvailability=availabilitySignature();
       window.setInterval(()=>{
