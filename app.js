@@ -404,20 +404,20 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
       if(payload.business)payload={...payload,revision,business:{...payload.business,resetAt,categories:[...customCategories],categorySchedules:structuredClone(categorySchedules),visualSettings:{...visualSettings}}};
       else payload={...payload,revision};
       markSheetWritePending(payload.action,endpoint,revision);
-      await fetch(endpoint,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(payload)});
+      await fetchWithTimeout(endpoint,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(payload)},30000);
       const statusUrl=new URL(endpoint);statusUrl.searchParams.set('action','catalogStatus');statusUrl.searchParams.set('revision',revision);
-      for(let attempt=0;attempt<40;attempt++){
-        const response=await fetch(statusUrl.href,{cache:'no-store'});
+      for(let attempt=0;attempt<120;attempt++){
+        const response=await fetchWithTimeout(statusUrl.href,{cache:'no-store'},15000);
         if(!response.ok)throw new Error('Não foi possível confirmar a gravação na planilha.');
         const status=await response.json();
         if(status.status==='ok'){clearSheetWritePending(payload.action,endpoint,revision);notifyOwnerMobilePreview();return true;}
         if(status.status==='error'||status.status==='invalid')throw new Error(status.message||'Falha ao gravar na planilha.');
-        await new Promise(resolve=>setTimeout(resolve,500));
+        await new Promise(resolve=>setTimeout(resolve,1000));
       }
       throw new Error('A planilha não confirmou a gravação a tempo.');
     } catch (error) {
       console.error('Erro ao enviar dados para a planilha:', error);
-      toast('Não foi possível confirmar o salvamento na planilha. Verifique a conexão.');
+      toast(error instanceof TypeError?'Não foi possível conectar à planilha. Verifique a internet.':(error.message||'Não foi possível confirmar o salvamento na planilha.'));
       return false;
     }
   }
@@ -1825,6 +1825,8 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
   configPanel.querySelector('#configMenuEyebrowHidden').closest('label').insertAdjacentHTML('afterend','<label class="wide"><input id="configFooterSloganHidden" type="checkbox"> Ocultar “Sua ideia impressa com capricho” no rodapé</label>');
   configPanel.querySelector('#configFooterSloganHidden').closest('label').insertAdjacentHTML('beforebegin','<label class="wide"><input id="configHeroEyebrowHidden" type="checkbox"> Ocultar “TRADIÇÃO EM CADA FATIA” no topo</label>');
   configPanel.querySelector('.form-grid').insertAdjacentHTML('afterbegin','<label class="wide">Nome do aplicativo instalado<input id="configInstallAppName" type="text" maxlength="40" placeholder="Ex.: Sabor do Nordeste" required><small>Este nome será usado quando o cliente adicionar a vitrine à tela inicial.</small></label><label class="wide">Nome do botão de preferências<input id="configPreferenceButtonLabel" type="text" maxlength="60" placeholder="Ex.: Personalizar este produto ou serviço"><small>Este botão permite ao cliente informar o que não quer ou o que gostaria de substituir.</small></label>');
+  // Campos de abas protegidas podem estar ocultos ao salvar.
+  configPanel.querySelector('#configForm').noValidate=true;
   const menuTitleLabel=configPanel.querySelector('#configMenuTitle').closest('label');
   const menuTitleHiddenLabel=configPanel.querySelector('#configMenuTitleHidden').closest('label');
   const menuTitleRow=document.createElement('div');menuTitleRow.className='wide config-title-row';
@@ -2065,7 +2067,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     $('#configPageColor').value=visualSettings.page||visualDefaults.page;
     $('#configPageColor').style.backgroundColor=$('#configPageColor').value;
   }
-  $('#configForm').addEventListener('submit',event=>{const nextAppName=$('#configInstallAppName').value.trim();if(!nextAppName){event.preventDefault();event.stopImmediatePropagation();toast('Informe o nome do aplicativo.');return;}installAppName=nextAppName;catalogProjectStorage.setItem('assisInstallAppName',JSON.stringify(installAppName));applyInstallAppName();business={...business,installAppName,ogTitle:business.name,mapsUrl:$('#editMapsUrl').value.trim()};catalogProjectStorage.setItem('saborNordesteBusiness',JSON.stringify(business));applyOgPreview();renderSocialLinks();});
+  $('#configForm').addEventListener('submit',event=>{if(event.target!==event.currentTarget)return;const nextAppName=$('#configInstallAppName').value.trim()||installAppName||'Minha vitrine';$('#configInstallAppName').value=nextAppName;installAppName=nextAppName;catalogProjectStorage.setItem('assisInstallAppName',JSON.stringify(installAppName));applyInstallAppName();business={...business,installAppName,ogTitle:business.name,mapsUrl:$('#editMapsUrl').value.trim()};catalogProjectStorage.setItem('saborNordesteBusiness',JSON.stringify(business));applyOgPreview();renderSocialLinks();});
   $('.admin-tabs [data-tab="config"]').addEventListener('click',()=>{fillConfigForm();$('#editBusinessName').value=business.name||'';$('#editTagline').value=business.tagline||'';$('#editMapsUrl').value=business.mapsUrl||'';$('#editHeroImage').value='';heroImageDraft='';heroOverlayDraft='';heroOverlayRemoved=false;$('#visualBackgroundImage').value='';$('#heroPositionX').value=business.heroPositionX??50;$('#heroPosition').value=business.heroPosition??50;$('#heroZoom').value=business.heroZoom??100;$('#heroPositionValue').textContent=`Horizontal ${$('#heroPositionX').value}% · vertical ${$('#heroPosition').value}% · zoom ${$('#heroZoom').value}%`;updateHeroPhoto();updateHeroEditPreview();applyOgPreview();});
   visualPanel.querySelector('#visualBackgroundImage').closest('label').insertAdjacentHTML('beforebegin','<label>Fonte dos títulos<select id="visualHeadingFont"><option value="Georgia">Georgia (clássica)</option><option value="Arial">Arial (simples)</option><option value="Trebuchet MS">Trebuchet (moderna)</option><option value="Times New Roman">Times New Roman (elegante)</option></select></label><label>Fonte dos textos<select id="visualBodyFont"><option value="Arial">Arial (simples)</option><option value="Georgia">Georgia (clássica)</option><option value="Trebuchet MS">Trebuchet (moderna)</option><option value="Verdana">Verdana (ampla)</option></select></label><label class="wide">Fonte dos nomes dos produtos<select id="visualProductFont"><option value="Georgia">Georgia (clássica)</option><option value="Arial">Arial (simples)</option><option value="Trebuchet MS">Trebuchet (moderna)</option><option value="Times New Roman">Times New Roman (elegante)</option></select></label><label class="wide">Fonte 3D do endereço e telefone<select id="visualFooterContactFont"><option value="Georgia">Georgia (clássica)</option><option value="Arial Black">Arial Black (forte)</option><option value="Impact">Impact (marcante)</option><option value="Trebuchet MS">Trebuchet (moderna)</option><option value="Times New Roman">Times New Roman (elegante)</option></select></label>');
   function applyVisualSettings(){const root=document.documentElement;root.style.setProperty('--catalog-columns',String(visualSettings.cardColumns===1||visualSettings.cardColumns==='1'?1:2));root.classList.toggle('catalog-single-column',Number(visualSettings.cardColumns)===1);root.style.setProperty('--price-badge-background',visualSettings.priceBadgeBackground||'#244637');root.style.setProperty('--price-badge-text',visualSettings.priceBadgeText||'#ffffff');root.style.setProperty('--visual-hero-text-border',visualSettings.heroTextBorder||visualDefaults.heroTextBorder);root.style.setProperty('--visual-hero-text-border-width',Math.min(6,Math.max(0,Number(visualSettings.heroTextBorderWidth??1)))+'px');root.style.setProperty('--hero-text-x',String(Math.min(100,Math.max(0,Number(visualSettings.heroTextX??0)))/100));root.style.setProperty('--hero-text-y',String(Math.min(100,Math.max(0,Number(visualSettings.heroTextY??100)))/100));$('#cartLaunch').hidden=visualSettings.cartEnabled===false;root.style.setProperty('--visual-page',visualSettings.page);root.style.setProperty('--visual-hero-text',visualSettings.heroText);root.style.setProperty('--visual-section-text',visualSettings.sectionText);root.style.setProperty('--visual-product-text',visualSettings.productText);root.style.setProperty('--visual-footer-text',visualSettings.footerText);root.style.setProperty('--footer-contact-text-color',visualSettings.footerContactTextColor||visualDefaults.footerContactTextColor);root.style.setProperty('--footer-shadow-color',visualSettings.footerShadowColor||visualDefaults.footerShadowColor);root.style.setProperty('--footer-contact-font',`"${visualSettings.footerContactFont||visualDefaults.footerContactFont}"`);root.style.setProperty('--visual-button',visualSettings.button);root.style.setProperty('--visual-heading-font',`"${visualSettings.headingFont||visualDefaults.headingFont}",serif`);root.style.setProperty('--visual-body-font',`"${visualSettings.bodyFont||visualDefaults.bodyFont}",sans-serif`);root.style.setProperty('--visual-product-font',`"${visualSettings.productFont||visualDefaults.productFont}",serif`);root.style.setProperty('--visual-background',visualSettings.backgroundImage?`url("${visualSettings.backgroundImage}")`:'none');root.style.setProperty('--visual-opacity',String(Number(visualSettings.opacity)/100));root.style.setProperty('--visual-bg-x',`${visualSettings.bgX}%`);root.style.setProperty('--visual-bg-y',`${visualSettings.bgY}%`);root.style.setProperty('--visual-bg-size',`${visualSettings.bgSize}%`);const menuTitleEl=$('.section-heading h2');if(menuTitleEl){menuTitleEl.textContent=String(visualSettings.menuTitle??visualDefaults.menuTitle).trim()||visualDefaults.menuTitle;menuTitleEl.hidden=Boolean(visualSettings.menuTitleHidden);}const menuEyebrowEl=$('.section-heading .eyebrow.dark');if(menuEyebrowEl){menuEyebrowEl.textContent=String(visualSettings.menuEyebrow??visualDefaults.menuEyebrow).trim()||visualDefaults.menuEyebrow;menuEyebrowEl.hidden=Boolean(visualSettings.menuEyebrowHidden);}const title=String(visualSettings.specificationsTitle||visualDefaults.specificationsTitle).trim()||visualDefaults.specificationsTitle;$('#detailIngredients').closest('.ingredients').querySelector('span').textContent=title.toLocaleUpperCase('pt-BR');$('#dishIngredients').closest('label').firstChild.textContent=title;const prefButton=$('#preferenceToggle');if(prefButton.getAttribute('aria-expanded')!=='true')prefButton.textContent=`＋ ${String(visualSettings.preferenceButtonLabel||'Personalizar este produto ou serviço').trim()||'Personalizar este produto ou serviço'}`;}
@@ -2095,9 +2097,16 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     applyVisualSettings(); applyFooterSloganSetting(); render();
   };
   configPanel.querySelectorAll('#configMenuTitle,#configMenuTitleHidden,#configMenuEyebrow,#configMenuEyebrowHidden,#configFooterSloganHidden,#configFooterAddressEnabled,#configFooterPhoneEnabled,#configHeroEyebrowHidden,#configSpecificationsTitle,#configHideReadDescription,#configPreferenceButtonLabel,#configPageColor').forEach(input=>input.addEventListener(input.type==='checkbox'||input.type==='color'?'change':'input',updateConfigPreview));
-  $('#configForm').addEventListener('submit',()=>{visualSettings.footerSloganHidden=$('#configFooterSloganHidden').checked;visualSettings.heroEyebrowHidden=$('#configHeroEyebrowHidden').checked;});
+  $('#configForm').addEventListener('submit',event=>{if(event.target!==event.currentTarget)return;visualSettings.footerSloganHidden=$('#configFooterSloganHidden').checked;visualSettings.heroEyebrowHidden=$('#configHeroEyebrowHidden').checked;});
+  let configSaveBusy=false;
   $('#configForm').addEventListener('submit',async event=>{
+    if(event.target!==event.currentTarget)return;
     event.preventDefault();
+    if(configSaveBusy)return;
+    configSaveBusy=true;
+    const saveButtons=[...configPanel.querySelectorAll('.form-actions .primary-button, .brand-appearance-actions .primary-button')];
+    const disabledBefore=saveButtons.map(button=>button.disabled);
+    saveButtons.forEach(button=>button.disabled=true);
     const returnToHero=heroImageEditPending||$('#editBusinessName').value.trim()!==business.name||$('#editTagline').value.trim()!==business.tagline;
     visualSettings.menuTitle=$('#configMenuTitle').value.trim()||visualDefaults.menuTitle;
     visualSettings.menuTitleHidden=$('#configMenuTitleHidden').checked;
@@ -2118,10 +2127,13 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
         heroImageEditPending=false;
        heroImageRemovedDraft=false;
        applyVisualSettings();applyFooterSloganSetting();fillVisualForm();render();renderSocialLinks();
-       if(returnToHero){$('#adminDialog').close();window.scrollTo({top:0,behavior:'smooth'});}
-       await syncToSheet({action:'saveBusiness',business});
+       const saved=await syncToSheet({action:'saveBusiness',business});
+       if(!saved)return;
+       toast('Configurações salvas na planilha.');
        closeOwnerPanelAfterSave();
+       if(returnToHero)window.scrollTo({top:0,behavior:'smooth'});
     }catch(error){console.error('Não foi possível salvar as configurações:',error);toast(error.message||'Não foi possível salvar as configurações.');}
+    finally{configSaveBusy=false;saveButtons.forEach((button,index)=>button.disabled=disabledBefore[index]);}
   });
   document.querySelectorAll('#panel-visual input[type="color"]').forEach(input=>input.addEventListener('input',()=>{input.style.backgroundColor=input.value;}));
   $('#panel-visual').querySelectorAll('input[type="color"],input[type="range"],select').forEach(input=>input.addEventListener('input',()=>{
@@ -2204,7 +2216,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
   $('#visualBackgroundOpacity').addEventListener('input',event=>{visualSettings.opacity=Number(event.target.value);$('#visualOpacityValue').textContent=`${visualSettings.opacity}%`;updateVisualPreview();});
   $('#resetVisual').addEventListener('click',()=>queueMicrotask(fillVisualForm));
   $('#visualBackgroundImage').addEventListener('change',async event=>{const file=event.target.files[0];if(!file)return;try{if(file.size>8*1024*1024){toast('A imagem deve ter até 8 MB.');event.target.value='';return;}visualSettings.backgroundImage=await compactImage(file);updateVisualPreview();}catch(error){console.error('Não foi possível carregar a imagem de fundo:',error);toast('Não foi possível carregar a imagem.');}});
-  $('#visualForm').addEventListener('submit',async event=>{event.preventDefault();try{visualSettings={...visualSettings,page:$('#visualPageColor').value,heroText:$('#visualHeroText').value,sectionText:$('#visualSectionText').value,productText:$('#visualProductText').value,footerText:$('#visualFooterText').value,footerContactTextColor:$('#visualFooterContactTextColor').value,footerShadowColor:$('#visualFooterShadowColor').value,footerContactFont:$('#visualFooterContactFont').value,button:$('#visualButtonColor').value,priceBadgeBackground:$('#visualPriceBadgeBackground')?.value||visualSettings.priceBadgeBackground||'#244637',priceBadgeText:$('#visualPriceBadgeText')?.value||visualSettings.priceBadgeText||'#ffffff',cardColumns:Number($('#visualCardColumns')?.value||visualSettings.cardColumns||2),opacity:Number($('#visualBackgroundOpacity').value)};catalogProjectStorage.setItem('assisVisualSettings',JSON.stringify(visualSettings));business={...business,visualSettings:{...visualSettings}};applyVisualSettings();render();fillVisualForm();await syncToSheet({action:'saveBusiness',business});closeOwnerPanelAfterSave();}catch(error){console.error('Não foi possível salvar a aparência:',error);toast('Não foi possível salvar.');}});
+  $('#visualForm').addEventListener('submit',async event=>{event.preventDefault();try{visualSettings={...visualSettings,page:$('#visualPageColor').value,heroText:$('#visualHeroText').value,sectionText:$('#visualSectionText').value,productText:$('#visualProductText').value,footerText:$('#visualFooterText').value,footerContactTextColor:$('#visualFooterContactTextColor').value,footerShadowColor:$('#visualFooterShadowColor').value,footerContactFont:$('#visualFooterContactFont').value,button:$('#visualButtonColor').value,priceBadgeBackground:$('#visualPriceBadgeBackground')?.value||visualSettings.priceBadgeBackground||'#244637',priceBadgeText:$('#visualPriceBadgeText')?.value||visualSettings.priceBadgeText||'#ffffff',cardColumns:Number($('#visualCardColumns')?.value||visualSettings.cardColumns||2),opacity:Number($('#visualBackgroundOpacity').value)};catalogProjectStorage.setItem('assisVisualSettings',JSON.stringify(visualSettings));business={...business,visualSettings:{...visualSettings}};applyVisualSettings();render();fillVisualForm();if(!await syncToSheet({action:'saveBusiness',business}))return;toast('Aparência salva na planilha.');closeOwnerPanelAfterSave();}catch(error){console.error('Não foi possível salvar a aparência:',error);toast('Não foi possível salvar.');}});
   $('#removeVisualBackground').addEventListener('click',()=>{visualSettings.backgroundImage='';applyVisualSettings();fillVisualForm();queueOwnerLivePreview();});
   $('#resetVisual').addEventListener('click',()=>{visualSettings={...visualDefaults,backgroundImage:business.heroImage||''};applyVisualSettings();applyFooterSloganSetting();fillVisualForm();queueOwnerLivePreview();});
   document.querySelectorAll('.tab').forEach(button=>button.addEventListener('click',()=>{if(button.dataset.tab==='config'){pendingConfigAccess=true;$('#loginError').textContent='';$('#ownerPassword').value='';$('#loginDialog').showModal();setTimeout(()=>$('#ownerPassword').focus(),50);return;}document.querySelectorAll('.tab').forEach(tab=>tab.classList.toggle('active',tab===button));document.querySelectorAll('.admin-panel').forEach(panel=>{if(panel.id!=='panel-affiliates')panel.hidden=panel.id!==`panel-${button.dataset.tab}`;});if(button.dataset.tab==='visual')fillVisualForm();if(button.dataset.tab==='identity'){ $('#editBusinessName').value=business.name;$('#editTagline').value=business.tagline;$('#editAddress').value=business.address||'';$('#editMapsUrl').value=business.mapsUrl||'';$('#editWhatsapp').value=business.whatsapp||'';$('#editDeliveryImageEnabled').checked=business.deliveryImageEnabled===true;deliveryImageDraft='';$('#editDeliveryImage').value='';$('#editDeliveryImagePreview').src=business.deliveryImage||'entrega.png';$('#editDeliveryFee').value=business.deliveryFee??0;$('#editHeroImage').value='';$('#heroPositionX').value=business.heroPositionX??50;$('#heroPosition').value=business.heroPosition??50;$('#heroZoom').value=business.heroZoom??100;$('#heroPositionValue').textContent=`Horizontal ${$('#heroPositionX').value}% · vertical ${$('#heroPosition').value}% · zoom ${$('#heroZoom').value}%`;updateHeroEditPreview();}if(button.dataset.tab==='hours'){renderWeeklyHours();renderSpecialHours();}}));
@@ -2591,8 +2603,8 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
       setIdentityEditing(false);
       applyOgPreview();
       render();
-      toast('Configurações salvas!');
-      await syncToSheet({ action: 'saveBusiness', business });
+      if(!await syncToSheet({ action: 'saveBusiness', business }))return;
+      toast('Configurações salvas na planilha.');
       closeOwnerPanelAfterSave();
     } catch (error) {
       console.error('Não foi possível salvar as configurações:', error);
@@ -3232,7 +3244,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
   visualSave.type='button';
   visualSave.addEventListener('click',()=>{
     $('#visualPageColor').value=$('#configPageColor').value;
-    visualForm.requestSubmit();
+    $('#configForm').requestSubmit();
   });
   brandActions.append(visualReset,visualSave);
   const priceBadgeLabel=document.createElement('label');
