@@ -1,15 +1,13 @@
 'use strict';
 
 const CACHE_PREFIX = 'catalog-template:' + encodeURIComponent(self.registration.scope) + ':';
-const CACHE_NAME = CACHE_PREFIX + 'v48';
+const CACHE_NAME = CACHE_PREFIX + 'v42';
 const CORE_FILES = [
   './',
   './index.html',
   './styles.css?v=300',
-  './settings.css?v=276',
-  './catalogo-capa.jpg',
-  './catalogo-inicial.js?v=2',
-  './app.js?v=catalogo-v407',
+  './settings.css?v=274',
+  './app.js?v=catalogo-v401',
   './icon.ico',
   './entrega.png'
 ];
