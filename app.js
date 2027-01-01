@@ -1397,6 +1397,39 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
   function addDishPhotoFiles(input){const files=[...input.files];input.value='';if(!files.length)return;const existing=dishes.find(dish=>dish.id===$('#dishId').value);const current=existing?dishImages(existing):[];const remaining=current.filter((_,index)=>!removedDishPhotoIndexes.has(index)).length;if(files.length+selectedDishPhotos.length+remaining>5){toast(`Este produto aceita até 5 fotos. Você ainda pode adicionar ${Math.max(0,5-remaining-selectedDishPhotos.length)} foto(s).`);return;}selectedDishPhotos.push(...files);renderDishPhotoPreview();}
   $('#dishGalleryInput').addEventListener('change',event=>addDishPhotoFiles(event.target));
   $('#dishCameraInput').addEventListener('change',event=>addDishPhotoFiles(event.target));
+  function readImageData(file){
+    if(!file||file.size>8*1024*1024)return Promise.reject(new Error('Escolha uma imagem de até 8 MB.'));
+    const extensions={jpg:'jpeg',jpeg:'jpeg',png:'png',gif:'gif',webp:'webp',avif:'avif',heic:'heic',heif:'heif',bmp:'bmp',tif:'tiff',tiff:'tiff',svg:'svg+xml',ico:'x-icon',jxl:'jxl'};
+    const ext=String(file.name||'').split('.').pop().toLowerCase();
+    const mime=String(file.type||'').toLowerCase().startsWith('image/')
+      ?file.type.toLowerCase().split(';')[0]:(extensions[ext]?'image/'+extensions[ext]:'');
+    if(!mime)return Promise.reject(new Error('Não foi possível identificar o formato da imagem.'));
+    return new Promise((resolve,reject)=>{
+      const reader=new FileReader();
+      reader.onload=()=>resolve('data:'+mime+';base64,'+String(reader.result).split(',')[1]);
+      reader.onerror=()=>reject(new Error('Não foi possível ler a imagem.'));
+      reader.readAsDataURL(file);
+    });
+  }
+  function imageToThemePng(file){
+    if(file.type==='image/png'||/\.png$/i.test(file.name))return readImageData(file);
+    return new Promise((resolve,reject)=>{
+      const image=new Image(),url=URL.createObjectURL(file);
+      image.onload=()=>{
+        try{
+          const canvas=document.createElement('canvas');
+          const scale=Math.min(1,4096/Math.max(image.naturalWidth,image.naturalHeight));
+          canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));
+          canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));
+          canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);
+          resolve(canvas.toDataURL('image/png'));
+        }catch(error){reject(error);}
+        finally{URL.revokeObjectURL(url);}
+      };
+      image.onerror=()=>{URL.revokeObjectURL(url);reject(new Error('Este navegador não consegue converter a imagem do tema.'));};
+      image.src=url;
+    });
+  }
   function compactImage(file,maxSide=600,quality=0.7,targetSize=null){
     return new Promise((resolve,reject)=>{
       const image=new Image(),url=URL.createObjectURL(file);
@@ -1429,7 +1462,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
           finish(null,result);
         }catch(error){finish(error);}
       };
-      image.onerror=()=>finish(new Error("Formato de imagem nao suportado"));
+      image.onerror=()=>{readImageData(file).then(data=>finish(null,data),error=>finish(error));};
       image.src=url;
     });
   }
@@ -1437,7 +1470,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     return new Promise((resolve,reject)=>{
       const image=new Image(),url=URL.createObjectURL(file);
       image.onload=()=>{try{const scale=Math.min(1,maxSide/Math.max(image.naturalWidth,image.naturalHeight));const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));const context=canvas.getContext('2d');if(!context)throw new Error('Canvas indisponível');context.drawImage(image,0,0,canvas.width,canvas.height);resolve(canvas.toDataURL(file.type==='image/png'?'image/png':'image/jpeg',.82));}catch(error){reject(error);}finally{URL.revokeObjectURL(url);}};
-      image.onerror=()=>{URL.revokeObjectURL(url);reject(new Error('Não foi possível abrir a imagem.'));};
+      image.onerror=()=>{URL.revokeObjectURL(url);readImageData(file).then(resolve,reject);};
       image.src=url;
     });
   }
@@ -1604,7 +1637,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     try{mapImageDraft=await compactDeliveryImage(file);$('#editMapImagePreview').src=mapImageDraft;}
     catch{toast('Não foi possível abrir a imagem do mapa.');event.target.value='';}
   });
-  $('#resetMapImage').addEventListener('click',()=>{mapImageDraft='';$('#editMapImage').value='';$('#editMapImagePreview').src=DEFAULT_MAP_IMAGE;});
+  $('#resetMapImage').addEventListener('click',()=>{mapImageDraft=DEFAULT_MAP_IMAGE;$('#editMapImage').value='';$('#editMapImagePreview').src=DEFAULT_MAP_IMAGE;});
   let heroImageEditPending=false;
   const heroEditPreview=document.createElement('div');
   heroEditPreview.className='hero-edit-preview wide';
@@ -2609,7 +2642,8 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
         newDeliveryImage=await uploadDeliveryImageToDrive(imageData);
       }
       const mapFile=$('#editMapImage').files[0];
-      let newMapImage=mapImageDraft||resolveMapImage(business.mapImage);
+      let newMapImage=mapImageDraft||business.mapImage||'';
+      if(newMapImage===DEFAULT_MAP_IMAGE)newMapImage='';
       if(mapFile||newMapImage.startsWith('data:image/')){
         if(mapFile&&mapFile.size>8*1024*1024){showOwnerSendStatus('A imagem do mapa deve ter até 8 MB.','error');return;}
         const imageData=mapImageDraft.startsWith('data:image/')?mapImageDraft:mapFile?await compactDeliveryImage(mapFile):newMapImage;
@@ -2619,7 +2653,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
       for(const kind of ['address','phone']){
         const selected=$('#identityImage-'+kind).files[0];
         let source=identityImageRemoved[kind]?'':business[kind+'Image']||'';
-        if(selected)source=await uploadDeliveryImageToDrive(await readIdentityPng(selected));
+        if(selected)source=await uploadDeliveryImageToDrive(await readIdentityImage(selected));
         identityImages[kind+'Image']=source;
       }
       business = {
@@ -2945,7 +2979,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
   themePanel.id='identityThemePanel';themePanel.className='monthly-theme-settings';themePanel.hidden=true;
   themePanel.innerHTML='<h3>Galeria de temas</h3><p>Toque em um card para ver todas as imagens do tema.</p>'+
     '<div class="theme-library-actions"><button type="button" class="primary-button" id="addDriveTheme">Adicionar ao Google Drive</button><button type="button" class="remove-theme-button" id="removeActiveTheme">Remover tema</button></div>'+
-    '<input id="themeUploadFiles" type="file" accept="image/png,.png" multiple hidden>'+
+    '<input id="themeUploadFiles" type="file" accept="image/*,.heic,.heif,.tif,.tiff,.jxl" multiple hidden>'+
     '<small>Selecione os PNGs do mesmo tema. Use os nomes topo.png, banner.png, cartoes.png e cartoesinterno.png.</small>'+
     '<p id="themeLibraryStatus" role="status" aria-live="polite"></p><div id="themeLibraryGrid" class="theme-library-cards"></div>';
   $('#identityForm').after(themePanel,identitySocialPanel);
@@ -3120,11 +3154,11 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     const selected=new Map();
     try{
       for(const file of files){
-        const name=file.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\.png$/,'').replace(/\s*\(\d+\)$/,'').trim();
+        const name=file.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\.[^.]+$/,'').replace(/\s*\(\d+\)$/,'').trim();
         const slot=Object.keys(themeSlotNames).find(key=>name===key||name.endsWith('--'+key)||name.endsWith('-'+key));
-        if(!slot||!file.name.toLowerCase().endsWith('.png'))throw new Error('Use os nomes topo.png, banner.png, cartoes.png ou cartoesinterno.png.');
+        if(!slot)throw new Error('Use os nomes topo, banner, cartoes ou cartoesinterno.');
         if(selected.has(slot))throw new Error('Selecione apenas um PNG de cada tipo.');
-        if(file.size>8*1024*1024)throw new Error('Cada PNG deve ter até 8 MB.');
+        if(file.size>8*1024*1024)throw new Error('Cada imagem deve ter até 8 MB.');
         selected.set(slot,file);
       }
       const entered=window.prompt('Digite o nome do tema. Para completar um tema existente, use o mesmo nome:', '');
@@ -3137,7 +3171,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
       setThemeLibraryBusy(true);themeStatus('Enviando PNGs ao Drive…');
       const slots={...(libraryThemes.get(id)||{})};
       for(const [slot,file] of selected){
-        const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve('data:image/png;base64,'+String(reader.result).split(',')[1]);reader.onerror=reject;reader.readAsDataURL(file);});
+        const data=await imageToThemePng(file);
         await themeDriveAction('saveThemeImage',{month:id,slot,image:data});slots[slot]=Date.now();
       }
       const versions={...(business.themeVersions||{}),[id]:slots},labels={...(business.themeLabels||{}),[id]:label},next={...business,themeVersions:versions,themeLabels:labels};
@@ -3151,19 +3185,11 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
   });
 
   const identityImageRemoved={address:false,phone:false};
-  async function readIdentityPng(file){
-    if(!file||file.size>8*1024*1024)throw new Error('Escolha um PNG de até 8 MB.');
-    const bytes=new Uint8Array(await file.slice(0,8).arrayBuffer());
-    if(![137,80,78,71,13,10,26,10].every((value,index)=>bytes[index]===value))throw new Error('O arquivo precisa ser um PNG.');
-    return new Promise((resolve,reject)=>{
-      const reader=new FileReader();reader.onload=()=>resolve('data:image/png;base64,'+String(reader.result).split(',')[1]);
-      reader.onerror=()=>reject(new Error('Não foi possível ler o PNG.'));reader.readAsDataURL(file);
-    });
-  }
+  async function readIdentityImage(file){return readImageData(file);}
   for(const [kind,field,label] of [['address','editAddress','endereço'],['phone','editWhatsapp','telefone']]){
     const section=document.createElement('div');section.className='identity-image-control';
-    section.innerHTML='<strong>Imagem do '+label+'</strong><div class="identity-image-actions"><button type="button" class="text-button" data-pick-identity-image="'+kind+'">Escolher PNG</button><button type="button" class="text-button" data-remove-identity-image="'+kind+'">Remover imagem</button></div>'+
-      '<input type="file" id="identityImage-'+kind+'" accept="image/*,.png" hidden><img id="identityPreview-'+kind+'" class="identity-image-preview" alt="Prévia do '+label+'" hidden><small>PNG transparente de até 8 MB. Salve para enviar ao Drive.</small>';
+    section.innerHTML='<strong>Imagem do '+label+'</strong><div class="identity-image-actions"><button type="button" class="text-button" data-pick-identity-image="'+kind+'">Escolher imagem</button><button type="button" class="text-button" data-remove-identity-image="'+kind+'">Remover imagem</button></div>'+
+      '<input type="file" id="identityImage-'+kind+'" accept="image/*,.heic,.heif,.tif,.tiff,.jxl" hidden><img id="identityPreview-'+kind+'" class="identity-image-preview" alt="Prévia do '+label+'" hidden><small>Imagem de até 8 MB. Salve para enviar ao Drive.</small>';
     $('#'+field).closest('label').after(section);
     const input=$('#identityImage-'+kind),preview=$('#identityPreview-'+kind);
     section.querySelector('[data-pick-identity-image]').addEventListener('click',()=>input.click());
@@ -3172,7 +3198,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     });
     input.addEventListener('change',async()=>{
       if(!input.files[0])return;
-      try{preview.src=await readIdentityPng(input.files[0]);preview.hidden=false;identityImageRemoved[kind]=false;queueOwnerLivePreview();}
+      try{preview.src=await readIdentityImage(input.files[0]);preview.hidden=false;identityImageRemoved[kind]=false;queueOwnerLivePreview();}
       catch(error){input.value='';toast(error.message);}
     });
   }
