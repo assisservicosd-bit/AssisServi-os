@@ -119,10 +119,15 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
       catalogDbPromise=new Promise((resolve,reject)=>{
         if(!window.indexedDB){reject(new Error('IndexedDB indisponível'));return;}
         const request=indexedDB.open(catalogProjectDb('saborNordesteCatalog'),1);
+        let timedOut=false;
+        const timer=setTimeout(()=>{timedOut=true;reject(new Error('Tempo de abertura do catálogo local excedido'));},3000);
+        request.onblocked=()=>{clearTimeout(timer);timedOut=true;reject(new Error('Catálogo local ocupado'));};
         request.onupgradeneeded=()=>request.result.createObjectStore('catalog');
-        request.onerror=()=>reject(request.error);
+        request.onerror=()=>{clearTimeout(timer);reject(request.error);};
         request.onsuccess=()=>{
+          clearTimeout(timer);
           const db=request.result;
+          if(timedOut){db.close();return;}
           db.onversionchange=()=>{db.close();catalogDbPromise=null;};
           resolve(db);
         };
@@ -3367,6 +3372,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
         const next=availabilitySignature();
         if(next!==lastAvailability){lastAvailability=next;render();}
       },15000);
+      document.body.classList.add('catalog-ready');
       if(navigator.onLine!==false){
         await flushOfflineSync();
         await retryPendingSheetWrites();

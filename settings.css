@@ -1,4 +1,4 @@
-body:not(.catalog-ready) .menu-shell{visibility:hidden;opacity:0;animation:none}
+.menu-shell{visibility:visible;opacity:1;animation:none}
 body.catalog-ready .menu-shell{visibility:visible;opacity:1;animation:none}
 .hero.has-custom-image{background-size:cover;background-position:center;background-repeat:no-repeat}
 .hero-edit-preview-frame{cursor:pointer;touch-action:manipulation}.hero-edit-preview-frame:focus-visible{outline:3px solid #87966b;outline-offset:3px}.hero-preview-actions{display:flex;align-items:center;gap:10px}.hero-preview-actions small{flex:1}
