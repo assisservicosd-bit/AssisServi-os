@@ -124,8 +124,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
   let customCategories = read('saborNordesteCategoriesV2', []);
   let specialCategoryName = read('saborNordesteSpecialCategoryName', '');
   if (typeof specialCategoryName !== 'string' || !specialCategoryName.trim()) {
-    const savedSpecial = customCategories.find(name => !['servicos', 'afiliado', 'produtos', 'produto'].includes(String(name).trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR')));
-    specialCategoryName = savedSpecial ? String(savedSpecial).trim() : 'Especial do dia';
+    specialCategoryName = 'Especial do dia';
   }
   specialCategoryName = specialCategoryName.trim();
   const fixedCategories = ['Serviços', 'Afiliado', 'Produtos', specialCategoryName];
@@ -275,6 +274,30 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
   const compareDishNames=(a,b)=>dishNameCollator.compare(String(a.name||'').trim(),String(b.name||'').trim());
   const normalizeCategory = value => String(value || '').trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').toLocaleLowerCase('pt-BR');
   const isSpecialCategory = value => normalizeCategory(value) === normalizeCategory(specialCategoryName);
+  function reconcileCatalogCategories(){
+    const names=[],byKey=new Map();
+    function add(value){
+      let name=String(value||'').trim().replace(/\s+/g,' ');
+      if(!name)return '';
+      let key=normalizeCategory(name);
+      if(key==='produto'){name='Produtos';key=normalizeCategory(name);}
+      if(key==='especial do dia'){name=specialCategoryName;key=normalizeCategory(name);}
+      if(!byKey.has(key)){byKey.set(key,name);names.push(name);}
+      return byKey.get(key);
+    }
+    customCategories.forEach(add);
+    dishes.forEach(dish=>{if(dish.category)dish.category=add(dish.category);});
+    customCategories=names;
+    const select=$('#dishCategory'),selected=select.value;
+    const current=[...select.options].map(option=>option.value);
+    if(current.length!==names.length+1||names.some((name,index)=>current[index+1]!==name)){
+      const placeholder=new Option('Selecione uma categoria','');
+      placeholder.disabled=true;
+      select.replaceChildren(placeholder,...names.map(name=>new Option(name,name)));
+      const match=byKey.get(normalizeCategory(selected));
+      select.value=match||'';
+    }
+  }
   const isServiceCategory = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR').includes('servic');
   const fallbackPhoto = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 540"><rect width="800" height="540" fill="#fff4df"/><rect x="210" y="100" width="380" height="280" rx="22" fill="#a83220"/><circle cx="400" cy="240" r="95" fill="#e7a83e"/><path d="M310 240h180M400 150v180" stroke="#fff4df" stroke-width="12"/><text x="400" y="465" text-anchor="middle" fill="#722518" font-family="sans-serif" font-size="25" font-weight="700">SABOR DO NORDESTE</text></svg>');
   document.addEventListener('error', event => {
@@ -684,6 +707,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     image.src=dishImageSource(ref);
   }
   function render(){
+    reconcileCatalogCategories();
     applyMonthlyTheme();
     const hero=$('.hero');
     document.title=business.name?`${business.name} | Vitrine Digital`:'Vitrine Digital';
@@ -718,14 +742,16 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     if(deliveryImage){const deliverySource=business.deliveryImage||'entrega.png';if(deliverySource.startsWith('drive:'))setDishImage(deliveryImage,deliverySource);else deliveryImage.src=deliverySource;deliveryImage.hidden=business.deliveryImageEnabled!==true;}
     renderBusinessHours();
     const now=Date.now();
-    // Mostra categorias com itens cadastrados. O Especial do dia precisa
-    // ter pelo menos um item disponível no período programado.
-    const visibleCategories=customCategories.filter(name=>dishes.some(dish=>
-      !dish.hidden&&normalizeCategory(dish.category)===normalizeCategory(name)&&
-      (!isSpecialCategory(name)||isDishAvailable(dish,now))
-    ));
+    // Categorias cadastradas aparecem mesmo antes de receber produtos.
+    const visibleCategories=customCategories.filter(name=>{
+      if(!isSpecialCategory(name))return true;
+      const items=dishes.filter(dish=>!dish.hidden&&isSpecialCategory(dish.category));
+      if(items.length)return items.some(dish=>isDishAvailable(dish,now));
+      const schedule=categorySchedules[specialCategoryName];
+      return !schedule?.start||!schedule?.end||isScheduleActive(schedule,now);
+    });
     const categories=['Todos',...new Set(visibleCategories)];
-    if(!categories.includes(category)) category='Todos';
+    category=categories.find(name=>normalizeCategory(name)===normalizeCategory(category))||'Todos';
     $('#categories').innerHTML=categories.map(item=>`<button class="category-chip ${item===category?'active':''}" data-category="${esc(item)}">${esc(item)}</button>`).join('');
     const query=searchTerm.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('pt-BR');
     const filtered=dishes.filter(dish=>!dish.hidden&&isDishAvailable(dish,now)&&visibleCategories.some(name=>normalizeCategory(name)===normalizeCategory(dish.category))&&(category==='Todos'||normalizeCategory(dish.category)===normalizeCategory(category))&&(!query||[dish.name,dish.category,dish.description,dish.ingredients,dish.code].some(value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('pt-BR').includes(query)))).sort((a,b)=>Number(isSpecialCategory(b.category))-Number(isSpecialCategory(a.category))||compareDishNames(a,b));
