@@ -1,13 +1,16 @@
 'use strict';
 
 const CACHE_PREFIX = 'catalog-template:' + encodeURIComponent(self.registration.scope) + ':';
-const CACHE_NAME = CACHE_PREFIX + 'v41';
-const CORE_FILES = ['./','./index.html','./styles.css?v=300','./settings.css?v=274','./app.js?v=catalogo-v400','./manifest.webmanifest?v=274','./icon.ico','./icon-192.png','./icon-512.png','./icon-512-maskable.png','./apple-touch-icon.png','./QRCOD.png','./entrega.png'];
-self.addEventListener('install', event => {
-  event.waitUntil(caches.open(CACHE_NAME).then(cache =>
-    Promise.all(CORE_FILES.map(url => cache.add(url).catch(() => null)))
-  ).then(() => self.skipWaiting()));
-});
+const CACHE_NAME = CACHE_PREFIX + 'v42';
+const CORE_FILES = [
+  './',
+  './index.html',
+  './styles.css?v=300',
+  './settings.css?v=274',
+  './app.js?v=catalogo-v401',
+  './icon.ico',
+  './entrega.png'
+];
 
 // Recebe mensagens enviadas pelo serviço Web Push associado à inscrição do
 // navegador. O payload pode conter title, body, icon, badge, tag e url.
