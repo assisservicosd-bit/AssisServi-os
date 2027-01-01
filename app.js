@@ -79,6 +79,12 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     {id:'refrigerante',name:'Refrigerante 2 litros',category:'Bebidas',price:12,description:'Bebida gelada para acompanhar sua pizza favorita.',ingredients:'Garrafa de 2 litros. Consulte os sabores disponíveis no atendimento.',image:PHOTO('photo-1544145945-f90425340c7e')},
   ];
   const $ = (selector) => document.querySelector(selector);
+    const fetchWithTimeout = (url, options = {}, timeoutMs = 12000) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    return fetch(url, { ...options, signal: controller.signal }).finally(() => clearTimeout(timer));
+  };
+
   function replaceRangeWithButtons(input){
     if(input.dataset.stepperReady)return;
     input.dataset.stepperReady='true';
@@ -518,7 +524,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     if (!API_URL) return;
     const startingDishRevision=dishRevision;
     try {
-      const response = await fetch(API_URL, { method: 'GET', cache: 'no-store' });
+      const response = await fetchWithTimeout(API_URL, { method: 'GET', cache: 'no-store' }, 15000);
       if (!response.ok) throw new Error(`Resposta HTTP ${response.status}`);
       const data = await response.json();
       if (data.catalogProtocol !== 'assis-catalog-v1') {
