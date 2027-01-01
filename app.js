@@ -152,6 +152,16 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
       tx.onerror=tx.onabort=()=>reject(tx.error||new Error('Falha ao gravar catálogo'));
     });
   }
+  function finishInitialCatalogLoad(loaded){
+    const notice=document.getElementById('initialCatalogNotice');
+    if(!notice)return;
+    if(loaded){notice.remove();return;}
+    notice.classList.add('load-failed');
+    notice.style.inset='0 0 auto 0';
+    notice.style.display='block';
+    notice.querySelector('p').textContent='Não foi possível carregar a vitrine da planilha. Verifique a internet e tente novamente.';
+    notice.querySelector('button').hidden=false;
+  }
   async function initializeCatalog(){
     try{
       const stored=await readCatalog();
@@ -551,13 +561,14 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
         catalogProjectStorage.setItem('saborNordesteResetAt',String(remoteResetAt));
         location.reload();return;
       }
-      if (data.initialized === false && !catalogPending) { dishes = []; await writeCatalog(dishes); changed = true; }
-      else if (!catalogPending && dishRevision===startingDishRevision && Array.isArray(data.dishes)) { dishes = data.dishes; const assignedCodes=ensureDishCodes(); await writeCatalog(dishes); if(assignedCodes){dishRevision++;markCatalogPending(true);queueCatalogSync(structuredClone(dishes),dishRevision);} changed = true; }
+      if (data.initialized === false && !catalogPending) { dishes = []; try{await writeCatalog(dishes);}catch(error){console.warn("Catálogo disponível apenas nesta sessão:",error);} changed = true; }
+      else if (!catalogPending && dishRevision===startingDishRevision && Array.isArray(data.dishes)) { dishes = data.dishes; const assignedCodes=ensureDishCodes(); try{await writeCatalog(dishes);}catch(error){console.warn("Catálogo disponível apenas nesta sessão:",error);} if(assignedCodes){dishRevision++;markCatalogPending(true);queueCatalogSync(structuredClone(dishes),dishRevision);} changed = true; }
       if (catalogPending && !remoteResetAt && data.imageStorage==='drive-v1') queueCatalogSync(structuredClone(dishes),dishRevision);
       if (!hasPendingSheetWrite('saveBusiness') && data.initialized !== false && data.business && typeof data.business === 'object' && !Array.isArray(data.business)) { const {resetAt,...remoteBusiness}=data.business; business = { ...business, ...remoteBusiness, resetAt:resetAt||0 }; if(typeof business.specialCategoryName==='string'&&business.specialCategoryName.trim()){specialCategoryName=business.specialCategoryName.trim();fixedCategories[3]=specialCategoryName;catalogProjectStorage.setItem('saborNordesteSpecialCategoryName',JSON.stringify(specialCategoryName));if($('#specialCategoryNameInput'))$('#specialCategoryNameInput').value=specialCategoryName;} if(Array.isArray(business.categories)){customCategories=business.categories.filter(name=>normalizeCategory(name)!=='especial do dia'||normalizeCategory(specialCategoryName)==='especial do dia');if(!customCategories.some(name=>normalizeCategory(name)===normalizeCategory(specialCategoryName)))customCategories.splice(3,0,specialCategoryName);catalogProjectStorage.setItem('saborNordesteCategoriesV2',JSON.stringify(customCategories));} if(business.categorySchedules&&typeof business.categorySchedules==='object'){categorySchedules=business.categorySchedules;catalogProjectStorage.setItem('saborNordesteCategorySchedules',JSON.stringify(categorySchedules));}  if(resetAt&&!business.heroImage&&!business.visualSettings?.backgroundImage){visualSettings={...visualSettings,backgroundImage:""};catalogProjectStorage.setItem("assisVisualSettings",JSON.stringify(visualSettings));} catalogProjectStorage.setItem('saborNordesteBusiness', JSON.stringify(business)); if (business.visualSettings && typeof business.visualSettings === 'object') { visualSettings = { ...visualSettings, ...business.visualSettings }; catalogProjectStorage.setItem('assisVisualSettings', JSON.stringify(visualSettings)); } if (typeof business.installAppName === 'string' && business.installAppName.trim()) { installAppName = business.installAppName.trim(); catalogProjectStorage.setItem('assisInstallAppName', JSON.stringify(installAppName)); applyInstallAppName(); } changed = true; }
       storageReviewRemoteReady=data.initialized===false||Array.isArray(data.dishes);
       if (changed) { customCategories.forEach(name=>{if(![...$('#dishCategory').options].some(option=>option.value===name))$('#dishCategory').add(new Option(name,name));}); renderCategoryManager(); updateCategoryScheduleFields(); render(); renderSocialLinks(); applyVisualSettings(); applyFooterSloganSetting(); applyOgPreview(); }
-    } catch (error) { console.error('Erro ao carregar dados da planilha:', error); }
+      return true;
+    } catch (error) { console.error('Erro ao carregar dados da planilha:', error); return false; }
   }
   const save = async () => {
     const snapshot=structuredClone(dishes);
@@ -3357,13 +3368,7 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
     try{
       $('#ownerButton').disabled=false;
       customCategories.forEach(name=>{if(![...$('#dishCategory').options].some(option=>option.value===name))$('#dishCategory').add(new Option(name,name));});
-      renderCategoryManager();
-      updateCategoryScheduleFields();
-      render();
-      renderSocialLinks();
-      applyVisualSettings();
-      applyFooterSloganSetting();
-      applyOgPreview();
+      try{renderCategoryManager();updateCategoryScheduleFields();render();renderSocialLinks();applyVisualSettings();applyFooterSloganSetting();applyOgPreview();}catch(error){console.error('Falha na apresentação inicial:',error);}
       const availabilitySignature=()=>dishes.map(dish=>dish.id+':'+Number(isDishAvailable(dish,Date.now()))).join('|');
       let lastAvailability=availabilitySignature();
       window.setInterval(()=>{
@@ -3374,11 +3379,13 @@ const catalogProjectDb = name => name + ':' + encodeURIComponent(catalogActiveUr
       },15000);
       document.body.classList.add('catalog-ready');
       if(navigator.onLine!==false){
+        const loaded=await loadFromSheet();
+        finishInitialCatalogLoad(loaded===true);
         await flushOfflineSync();
         await retryPendingSheetWrites();
-        await loadFromSheet();
       void refreshAudioLibrary(true).catch(error=>console.error('Não foi possível carregar os áudios:',error));
       }
+      if(navigator.onLine===false)finishInitialCatalogLoad(false);
       let liveRefreshTask=null;
       const refreshLiveData=()=>{
         if(navigator.onLine===false||document.hidden||adminDialog.open||$('#foodDialog').open||$('#cartDialog').open||catalogPending||catalogSyncBusy)return Promise.resolve();
